@@ -223,8 +223,10 @@ where
     ) {
         debug_assert!(self.in_sort_scope, "Rules gotta be sorted");
         #[cfg(feature = "detailed_statistics")]
-        let mut staged_rule_buffers =
-            crate::selector_map::StagedRuleBuffers::with_capacity(part_rules.len());
+        let mut staged_rule_buffers = crate::selector_map::StagedRuleBuffers::with_capacity(
+            part_rules.len(),
+            0,
+        );
         SelectorMap::get_matching_rules(
             self.element,
             part_rules,

@@ -287,6 +287,7 @@ impl<T> SelectorMap<T> {
 #[cfg(feature = "detailed_statistics")]
 pub struct StagedRuleBuffers<'a> {
     candidates: Vec<&'a Rule>,
+    universal_bucket_candidates: Vec<&'a UniversalBucketRule>,
     pub(crate) slow_match_candidates: Vec<(&'a Selector<SelectorImpl>, &'a Rule)>,
     pub(crate) matching_candidates: Vec<&'a Rule>,
     pub(crate) scope_proximities: Vec<ScopeProximity>,
@@ -294,13 +295,14 @@ pub struct StagedRuleBuffers<'a> {
 
 #[cfg(feature = "detailed_statistics")]
 impl<'a> StagedRuleBuffers<'a> {
-    /// Creates buffers sized for the selector map's maximum candidate count.
-    pub fn with_capacity(capacity: usize) -> Self {
+    /// Creates buffers sized for each selector map's maximum candidate count.
+    pub fn with_capacity(rule_capacity: usize, universal_bucket_capacity: usize) -> Self {
         Self {
-            candidates: Vec::with_capacity(capacity),
-            slow_match_candidates: Vec::with_capacity(capacity),
-            matching_candidates: Vec::with_capacity(capacity),
-            scope_proximities: Vec::with_capacity(capacity),
+            candidates: Vec::with_capacity(rule_capacity),
+            universal_bucket_candidates: Vec::with_capacity(universal_bucket_capacity),
+            slow_match_candidates: Vec::with_capacity(rule_capacity),
+            matching_candidates: Vec::with_capacity(rule_capacity),
+            scope_proximities: Vec::with_capacity(rule_capacity),
         }
     }
 }
@@ -324,7 +326,10 @@ impl SelectorMap<Rule> {
         E: SelectorMapElement,
     {
         #[cfg(feature = "detailed_statistics")]
-        let mut staged_rule_buffers = StagedRuleBuffers::with_capacity(self.max_candidate_count());
+        let mut staged_rule_buffers = StagedRuleBuffers::with_capacity(
+            self.max_candidate_count(),
+            cascade_data.universal_bucket_rules().max_candidate_count(),
+        );
         self.get_all_matching_rules_with_universal_tails(
             element,
             rule_hash_target,
@@ -1007,6 +1012,8 @@ impl SelectorMap<UniversalBucketRule> {
         bless_list: &mut SmallVec<[(&'selectormap UniversalBucketRule, usize); 16]>,
         mut per_match_stats: Option<&mut PerMatchStats<'selectormap, SelectorImpl>>,
         matching_context: &mut MatchingContext<E::Impl>,
+        #[cfg(feature = "detailed_statistics")]
+        staged_rule_buffers: &mut StagedRuleBuffers<'selectormap>,
     ) -> Statistics
     where
         E: SelectorMapElement + StyleSharingElement,
@@ -1016,7 +1023,9 @@ impl SelectorMap<UniversalBucketRule> {
         let mut hits = 0;
         let mut stats = Statistics::default();
         #[cfg(feature = "detailed_statistics")]
-        let mut candidates = Vec::with_capacity(self.max_candidate_count());
+        let candidates = &mut staged_rule_buffers.universal_bucket_candidates;
+        #[cfg(feature = "detailed_statistics")]
+        candidates.clear();
         self.lookup(element, matching_context.quirks_mode(), None, |entry| {
             let is_active = bless_list.iter().any(|(active, last_depth)| {
                 active.matches_descendants
