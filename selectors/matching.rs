@@ -678,6 +678,40 @@ where
     CompoundSelectorMatchingResult::FullyMatched
 }
 
+fn record_slow_match<'a, Impl: SelectorImpl>(
+    selector: &'a Selector<Impl>,
+    accepted: bool,
+    duration: Duration,
+    is_activation: bool,
+    statistics: &mut Statistics,
+    selector_stats: Option<&mut SelectorStats<'a, Impl>>,
+    #[cfg(feature = "detailed_statistics")] not_matched_result_counts: NotMatchedResultCounts,
+) {
+    match (is_activation, accepted) {
+        (true, true) => statistics.counts.activation_slow_accepts += 1,
+        (true, false) => statistics.counts.activation_slow_rejects += 1,
+        (false, true) => statistics.counts.slow_accepts += 1,
+        (false, false) => statistics.counts.slow_rejects += 1,
+    }
+    #[cfg(feature = "detailed_statistics")]
+    if accepted {
+        statistics.times.slow_accepting += duration;
+    } else {
+        statistics.times.slow_rejecting += duration;
+    }
+    if let Some(selector_stats) = selector_stats {
+        selector_stats.push((
+            selector,
+            SlowMatchStats {
+                accepted,
+                duration,
+                #[cfg(feature = "detailed_statistics")]
+                not_matched_result_counts,
+            },
+        ));
+    }
+}
+
 /// Matches a complex selector.
 #[cfg_attr(not(feature = "debug_element"), inline(always))]
 fn matches_complex_selector<E>(
