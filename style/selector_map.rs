@@ -669,7 +669,7 @@ impl SelectorMap<UniversalTailRule> {
         #[cfg(feature = "detailed_statistics")]
         {
             stats.times._time_inside_buckets = matching_time;
-            stats.times.querying_selector_map = start.elapsed() - matching_time;
+            stats.times.querying_activation_selector_map = start.elapsed() - matching_time;
         }
         stats.counts.tail_selector_map_hits = hits;
         stats
@@ -768,7 +768,7 @@ impl SelectorMap<UniversalBucketRule> {
         #[cfg(feature = "detailed_statistics")]
         {
             stats.times._time_inside_buckets = matching_time;
-            stats.times.querying_selector_map = start.elapsed() - matching_time;
+            stats.times.querying_activation_selector_map = start.elapsed() - matching_time;
         }
         stats.counts.tail_selector_map_hits = hits;
         stats

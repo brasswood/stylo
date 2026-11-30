@@ -23,10 +23,9 @@ use derive_more::{Add, AddAssign, Div};
 use log::debug;
 use smallvec::SmallVec;
 use std::borrow::Borrow;
-// #[cfg(feature = "detailed_statistics")]
-#[cfg(any(feature = "detailed_statistics", feature = "time_fast_rejecting"))]
-use tsc_timer::Start;
 use tsc_timer::Duration;
+#[cfg(feature = "detailed_statistics")]
+use tsc_timer::Start;
 
 pub use crate::context::*;
 
@@ -157,9 +156,12 @@ pub struct TimingStats {
     #[cfg(feature = "detailed_statistics")]
     /// Time spent querying the selector map
     pub querying_selector_map: Duration,
-    #[cfg(feature = "time_fast_rejecting")]
-    /// Time spent fast rejecting a selector
-    pub fast_rejecting: Duration,
+    #[cfg(feature = "detailed_statistics")]
+    /// Time spent querying selector maps for activation rules
+    pub querying_activation_selector_map: Duration,
+    #[cfg(feature = "detailed_statistics")]
+    /// Time spent checking a selector against the bloom filter
+    pub checking_bloom_filter: Duration,
     #[cfg(feature = "detailed_statistics")]
     /// Time spent slow rejecting a selector after all of the following happen:
     /// - Style sharing fails
@@ -277,12 +279,12 @@ pub fn check_selector_bloom_filter(
     statistics: &mut Statistics,
 ) -> bool {
     if let (Some(hashes), Some(bloom_filter)) = (hashes, bloom_filter) {
-        #[cfg(feature = "time_fast_rejecting")]
+        #[cfg(feature = "detailed_statistics")]
         let start = Start::now();
         let may_match = selector_may_match(hashes, bloom_filter);
-        #[cfg(feature = "time_fast_rejecting")]
+        #[cfg(feature = "detailed_statistics")]
         {
-            statistics.times.fast_rejecting += start.elapsed();
+            statistics.times.checking_bloom_filter += start.elapsed();
         }
         if !may_match {
             statistics.counts.fast_rejects += 1;
