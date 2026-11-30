@@ -412,17 +412,27 @@ impl From<SelectorMatchingResult> for KleeneValue {
 /// (which the caller can store inline with the selector pointer).
 #[cfg_attr(not(feature = "debug_element"), inline(always))]
 
-pub fn matches_selector<E>(
-    selector: &Selector<E::Impl>,
+pub fn matches_selector<'a, E>(
+    selector: &'a Selector<E::Impl>,
     offset: usize,
     hashes: Option<&AncestorHashes>,
     element: &E,
     context: &mut MatchingContext<E::Impl>,
-) -> (bool, BloomQueryStats)
+    statistics: &mut Statistics,
+    selector_stats: Option<&mut SelectorStats<'a, E::Impl>>,
+) -> bool
 where
     E: Element,
 {
-    let (result, stats) = matches_selector_kleene(selector, offset, hashes, element, context);
+    let result = matches_selector_kleene(
+        selector,
+        offset,
+        hashes,
+        element,
+        context,
+        statistics,
+        selector_stats,
+    );
     if cfg!(debug_assertions) && result == KleeneValue::Unknown {
         debug_assert!(
             context
