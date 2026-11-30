@@ -92,7 +92,7 @@ bitflags! {
     }
 }
 
-/// Statistics for one selector that made it through the bloom filter.
+/// Statistics accumulated while checking scope proximity.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScopeProximityStats {
     pub fast_rejects: usize,
@@ -101,35 +101,14 @@ pub struct ScopeProximityStats {
     #[cfg(feature = "detailed_statistics")]
     pub slow_reject_not_matched_result_counts: NotMatchedResultCounts,
     #[cfg(feature = "time_fast_rejecting")]
-    pub time_fast_rejecting: Duration, // Non-optional, since `fast_rejects` will tell us whether there were any.
+    pub time_fast_rejecting: Duration,
     #[cfg(feature = "detailed_statistics")]
     pub time_slow_rejecting: Duration,
     #[cfg(feature = "detailed_statistics")]
     pub time_slow_accepting: Duration,
 }
 
-impl AddAssign<BloomQueryStats> for ScopeProximityStats {
-    fn add_assign(&mut self, rhs: BloomQueryStats) {
-        self.fast_rejects += rhs.fast_rejects;
-        self.slow_rejects += rhs.slow_rejects;
-        self.slow_accepts += rhs.slow_accepts;
-        #[cfg(feature = "detailed_statistics")]
-        if rhs.slow_rejects > 0 {
-            self.slow_reject_not_matched_result_counts += rhs.not_matched_result_counts;
-        }
-        #[cfg(feature = "time_fast_rejecting")]
-        {
-            self.time_fast_rejecting += rhs.time_fast_rejecting;
-        }
-        #[cfg(feature = "detailed_statistics")]
-        {
-            self.time_slow_rejecting += rhs.time_slow_rejecting;
-            self.time_slow_accepting += rhs.time_slow_accepting;
-        }
-    }
-}
-
-/// A struct for bloom filter querying stats
+/// Statistics from a selector's bloom-filter query and slow match.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BloomQueryStats {
     pub fast_rejects: usize,
@@ -144,6 +123,17 @@ pub struct BloomQueryStats {
     #[cfg(feature = "detailed_statistics")]
     pub time_slow_accepting: Duration,
 }
+
+/// Statistics for one selector that made it through the bloom filter.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SlowMatchStats {
+    pub accepted: bool,
+    pub duration: Duration,
+    #[cfg(feature = "detailed_statistics")]
+    pub not_matched_result_counts: NotMatchedResultCounts,
+}
+
+pub type SelectorStats<'a, Impl> = Vec<(&'a Selector<Impl>, SlowMatchStats)>;
 
 /// A struct for returning statistics
 #[derive(Default, Debug, Div, Clone, Copy, Add, AddAssign, PartialEq, Eq)]
@@ -179,6 +169,10 @@ pub struct CountingStats {
     pub slow_rejects: usize,
     /// Number of slow accepts
     pub slow_accepts: usize,
+    /// Number of slow rejects while checking selector activation
+    pub activation_slow_rejects: usize,
+    /// Number of slow accepts while checking selector activation
+    pub activation_slow_accepts: usize,
 }
 
 /// A sub-struct for timing statistics
@@ -409,8 +403,6 @@ impl From<SelectorMatchingResult> for KleeneValue {
 }
 
 /// Matches a selector, fast-rejecting against a bloom filter.
-/// Returns whether the selector matched, whether we fast-rejected, and the time
-/// spent slow-rejecting.
 ///
 /// We accept an offset to allow consumers to represent and match against
 /// partial selectors (indexed from the right). We use this API design, rather
