@@ -450,12 +450,14 @@ where
 /// This is useful when an optimization has already established the semantics
 /// of the removed right-hand portion. Ancestor hashes and fail caches cannot be
 /// reused because both are computed relative to the original subject.
-pub fn matches_selector_at_offset_as_subject<E>(
-    selector: &Selector<E::Impl>,
+pub fn matches_selector_at_offset_as_subject<'a, E>(
+    selector: &'a Selector<E::Impl>,
     offset: usize,
     element: &E,
     context: &mut MatchingContext<E::Impl>,
-) -> (bool, BloomQueryStats)
+    statistics: &mut Statistics,
+    selector_stats: Option<&mut SelectorStats<'a, E::Impl>>,
+) -> bool
 where
     E: Element,
 {
@@ -469,28 +471,32 @@ where
     );
     #[cfg(feature = "detailed_statistics")]
     let duration = start.elapsed();
+    #[cfg(feature = "detailed_statistics")]
+    let not_matched_result_counts = context.take_not_matched_result_counts();
+    #[cfg(not(feature = "detailed_statistics"))]
+    let duration = Duration::default();
     let matched = does_match == KleeneValue::True;
-    let stats = BloomQueryStats {
-        slow_rejects: usize::from(!matched),
-        slow_accepts: usize::from(matched),
+    record_slow_match(
+        selector,
+        matched,
+        duration,
+        true,
+        statistics,
+        selector_stats,
         #[cfg(feature = "detailed_statistics")]
-        time_slow_rejecting: if !matched { duration } else { Duration::default() },
-        #[cfg(feature = "detailed_statistics")]
-        time_slow_accepting: if matched { duration } else { Duration::default() },
-        ..BloomQueryStats::default()
-    };
-    (
-        does_match.to_bool(true),
-        stats,
-    )
+        not_matched_result_counts,
+    );
+    does_match.to_bool(true)
 }
 
 /// Matches only the rightmost compound selector, treating it as the subject.
-pub fn matches_rightmost_compound<E>(
-    selector: &Selector<E::Impl>,
+pub fn matches_rightmost_compound<'a, E>(
+    selector: &'a Selector<E::Impl>,
     element: &E,
     context: &mut MatchingContext<E::Impl>,
-) -> (bool, BloomQueryStats)
+    statistics: &mut Statistics,
+    selector_stats: Option<&mut SelectorStats<'a, E::Impl>>,
+) -> bool
 where
     E: Element,
 {
