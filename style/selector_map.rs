@@ -263,7 +263,7 @@ impl SelectorMap<Rule> {
         rule_hash_target: E,
         matching_rules_list: &mut ApplicableDeclarationList,
         matching_selectors: Option<&mut SmallVec<[&'selectormap Selector<SelectorImpl>; 16]>>,
-        selector_stats: Option<&mut SmallVec<[(&'selectormap Selector<SelectorImpl>, SelectorStats); 16]>>,
+        selector_stats: Option<&mut SelectorStats<'selectormap, SelectorImpl>>,
         matching_context: &mut MatchingContext<E::Impl>,
         cascade_level: CascadeLevel,
         cascade_data: &CascadeData,
@@ -300,7 +300,7 @@ impl SelectorMap<Rule> {
         rule_hash_target: E,
         matching_rules_list: &mut ApplicableDeclarationList,
         mut matching_selectors: Option<&mut SmallVec<[&'selectormap Selector<SelectorImpl> ; 16]>>,
-        mut selector_stats: Option<&mut SmallVec<[(&'selectormap Selector<SelectorImpl>, SelectorStats); 16]>>,
+        mut selector_stats: Option<&mut SelectorStats<'selectormap, SelectorImpl>>,
         matching_context: &mut MatchingContext<E::Impl>,
         cascade_level: CascadeLevel,
         cascade_data: &CascadeData,
@@ -532,13 +532,13 @@ impl SelectorMap<Rule> {
         rules: &'rule [Rule],
         matching_rules: &mut ApplicableDeclarationList,
         mut matching_selectors: Option<&mut SmallVec<[&'rule Selector<SelectorImpl>; 16]>>,
-        mut selector_stats: Option<&mut SmallVec<[(&'rule Selector<SelectorImpl>, SelectorStats); 16]>>,
+        mut selector_stats: Option<&mut SelectorStats<'rule, SelectorImpl>>,
         matching_context: &mut MatchingContext<E::Impl>,
         cascade_level: CascadeLevel,
         cascade_data: &CascadeData,
         stylist: &Stylist,
         _skip_universal_tails: bool,
-        debug_html_str: Option<&str>,
+        _debug_html_str: Option<&str>,
     ) -> Statistics
     where
         E: SelectorMapElement,
@@ -554,32 +554,31 @@ impl SelectorMap<Rule> {
         let mut acc_stats = Statistics::default();
         for rule in rules {
             #[cfg(feature = "debug_element")]
-            if let Some(html_str) = debug_html_str {
+            if let Some(html_str) = _debug_html_str {
                 debug_element_selector(element, html_str, &rule.selector);
             }
             let scope_proximity = if rule.scope_condition_id == ScopeConditionId::none() {
-                let (res, bloom_stats) = matches_selector(
+                let matched = matches_selector(
                     &rule.selector,
                     0,
                     Some(&rule.hashes),
                     &element,
                     matching_context,
+                    &mut acc_stats,
+                    selector_stats.as_deref_mut(),
                 );
-                if let Some(selector_stats) = selector_stats.as_deref_mut() {
-                    selector_stats.push((&rule.selector, SelectorStats::Bloom(bloom_stats)));
-                }
-                acc_stats += bloom_stats;
-                if !res {
+                if !matched {
                     continue;
                 }
                 ScopeProximity::infinity()
             } else {
-                let (result, scope_proximity_stats) =
-                    cascade_data.find_scope_proximity_if_matching(rule, element, matching_context);
-                if let Some(selector_stats) = selector_stats.as_deref_mut() {
-                    selector_stats.push((&rule.selector, SelectorStats::ScopeProximity(scope_proximity_stats)));
-                }
-                acc_stats += scope_proximity_stats;
+                let result = cascade_data.find_scope_proximity_if_matching(
+                    rule,
+                    element,
+                    matching_context,
+                    &mut acc_stats,
+                    selector_stats.as_deref_mut(),
+                );
                 if result == ScopeProximity::infinity() {
                     continue;
                 }
@@ -634,6 +633,7 @@ impl SelectorMap<UniversalTailRule> {
         &'selectormap self,
         element: E,
         matching_selectors: &mut SmallVec<[&'selectormap Selector<SelectorImpl>; 16]>,
+        mut selector_stats: Option<&mut SelectorStats<'selectormap, SelectorImpl>>,
         matching_context: &mut MatchingContext<E::Impl>,
     ) -> Statistics
     where
@@ -649,17 +649,18 @@ impl SelectorMap<UniversalTailRule> {
             hits += 1;
             #[cfg(feature = "detailed_statistics")]
             let match_start = Start::now();
-            let (matched, match_stats) = matches_selector_at_offset_as_subject(
+            let matched = matches_selector_at_offset_as_subject(
                 &entry.rule.selector,
                 entry.activation_offset,
                 &element,
                 matching_context,
+                &mut stats,
+                selector_stats.as_deref_mut(),
             );
             #[cfg(feature = "detailed_statistics")]
             {
                 matching_time += match_start.elapsed();
             }
-            stats += match_stats;
             if matched && !matching_selectors.contains(&&entry.rule.selector) {
                 matching_selectors.push(&entry.rule.selector);
             }
@@ -682,6 +683,8 @@ fn try_bless_universal_bucket_rule<'a, E>(
     bless_list: &mut SmallVec<[(&'a UniversalBucketRule, usize); 16]>,
     seen: &mut SmallVec<[&'a UniversalBucketRule; 4]>,
     matching_context: &mut MatchingContext<E::Impl>,
+    statistics: &mut Statistics,
+    selector_stats: Option<&mut SelectorStats<'a, SelectorImpl>>,
 ) -> Option<tsc_timer::Duration>
 where
     E: SelectorMapElement + StyleSharingElement,
@@ -702,11 +705,13 @@ where
     seen.push(entry);
     #[cfg(feature = "detailed_statistics")]
     let start = Start::now();
-    let (matched, _) = matches_selector_at_offset_as_subject(
+    let matched = matches_selector_at_offset_as_subject(
         &entry.rule.selector,
         entry.activation_offset,
         &element,
         matching_context,
+        statistics,
+        selector_stats,
     );
     #[cfg(feature = "detailed_statistics")]
     let duration = start.elapsed();
@@ -728,6 +733,7 @@ impl SelectorMap<UniversalBucketRule> {
         element: E,
         element_depth: usize,
         bless_list: &mut SmallVec<[(&'selectormap UniversalBucketRule, usize); 16]>,
+        mut selector_stats: Option<&mut SelectorStats<'selectormap, SelectorImpl>>,
         matching_context: &mut MatchingContext<E::Impl>,
     ) -> Statistics
     where
@@ -748,6 +754,8 @@ impl SelectorMap<UniversalBucketRule> {
                 bless_list,
                 &mut seen,
                 matching_context,
+                &mut stats,
+                selector_stats.as_deref_mut(),
             ) {
                 hits += 1;
                 #[cfg(feature = "detailed_statistics")]
