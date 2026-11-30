@@ -92,38 +92,6 @@ bitflags! {
     }
 }
 
-/// Statistics accumulated while checking scope proximity.
-#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ScopeProximityStats {
-    pub fast_rejects: usize,
-    pub slow_rejects: usize,
-    pub slow_accepts: usize,
-    #[cfg(feature = "detailed_statistics")]
-    pub slow_reject_not_matched_result_counts: NotMatchedResultCounts,
-    #[cfg(feature = "time_fast_rejecting")]
-    pub time_fast_rejecting: Duration,
-    #[cfg(feature = "detailed_statistics")]
-    pub time_slow_rejecting: Duration,
-    #[cfg(feature = "detailed_statistics")]
-    pub time_slow_accepting: Duration,
-}
-
-/// Statistics from a selector's bloom-filter query and slow match.
-#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BloomQueryStats {
-    pub fast_rejects: usize,
-    pub slow_rejects: usize,
-    pub slow_accepts: usize,
-    #[cfg(feature = "detailed_statistics")]
-    pub not_matched_result_counts: NotMatchedResultCounts,
-    #[cfg(feature = "time_fast_rejecting")]
-    pub time_fast_rejecting: Duration,
-    #[cfg(feature = "detailed_statistics")]
-    pub time_slow_rejecting: Duration,
-    #[cfg(feature = "detailed_statistics")]
-    pub time_slow_accepting: Duration,
-}
-
 /// Statistics for one selector that made it through the bloom filter.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlowMatchStats {
