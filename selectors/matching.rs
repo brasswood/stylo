@@ -92,20 +92,7 @@ bitflags! {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SelectorStats {
-    Bloom(BloomQueryStats),
-    ScopeProximity(ScopeProximityStats),
-}
-
-impl Default for SelectorStats {
-    fn default() -> SelectorStats {
-        SelectorStats::Bloom(BloomQueryStats::default())
-    }
-}
-
-/// A sub-struct for when `find_scope_proximity_if_matching` iteratively calls `matches_selector`.
-/// Like `BloomQueryStats` but with fields for counting number of queries.
+/// Statistics for one selector that made it through the bloom filter.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScopeProximityStats {
     pub fast_rejects: usize,
