@@ -354,6 +354,29 @@ pub fn selector_may_match(hashes: &AncestorHashes, bf: &BloomFilter) -> bool {
     fourth == 0 || bf.might_contain_hash(fourth)
 }
 
+/// Checks a selector's ancestor hashes and records a fast reject.
+#[inline(always)]
+pub fn check_selector_bloom_filter(
+    hashes: Option<&AncestorHashes>,
+    bloom_filter: Option<&BloomFilter>,
+    statistics: &mut Statistics,
+) -> bool {
+    if let (Some(hashes), Some(bloom_filter)) = (hashes, bloom_filter) {
+        #[cfg(feature = "time_fast_rejecting")]
+        let start = Start::now();
+        let may_match = selector_may_match(hashes, bloom_filter);
+        #[cfg(feature = "time_fast_rejecting")]
+        {
+            statistics.times.fast_rejecting += start.elapsed();
+        }
+        if !may_match {
+            statistics.counts.fast_rejects += 1;
+            return false;
+        }
+    }
+    true
+}
+
 /// A result of selector matching, includes 3 failure types,
 ///
 ///   NotMatchedAndRestartFromClosestLaterSibling
