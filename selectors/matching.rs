@@ -233,40 +233,6 @@ pub struct TimingStats {
     pub _time_inside_buckets: Duration,
 }
 
-impl AddAssign<BloomQueryStats> for Statistics {
-    fn add_assign(&mut self, rhs: BloomQueryStats) {
-        self.counts.fast_rejects += rhs.fast_rejects;
-        self.counts.slow_rejects += rhs.slow_rejects;
-        self.counts.slow_accepts += rhs.slow_accepts;
-        #[cfg(feature = "time_fast_rejecting")]
-        {
-            self.times.fast_rejecting += rhs.time_fast_rejecting;
-        }
-        #[cfg(feature = "detailed_statistics")]
-        {
-            self.times.slow_rejecting += rhs.time_slow_rejecting;
-            self.times.slow_accepting += rhs.time_slow_accepting;
-        }
-    }
-}
-
-impl AddAssign<ScopeProximityStats> for Statistics {
-    fn add_assign(&mut self, rhs: ScopeProximityStats) {
-        self.counts.fast_rejects += rhs.fast_rejects;
-        self.counts.slow_rejects += rhs.slow_rejects;
-        self.counts.slow_accepts += rhs.slow_accepts;
-        #[cfg(feature = "time_fast_rejecting")]
-        {
-            self.times.fast_rejecting += rhs.time_fast_rejecting;
-        }
-        #[cfg(feature = "detailed_statistics")]
-        {
-            self.times.slow_rejecting += rhs.time_slow_rejecting;
-            self.times.slow_accepting += rhs.time_slow_accepting;
-        }
-    }
-}
-
 impl ElementSelectorFlags {
     /// Returns the subset of flags that apply to the element.
     pub fn for_self(self) -> ElementSelectorFlags {
