@@ -22,7 +22,7 @@ use malloc_size_of::{
     MallocSizeOfOps, MallocUnconditionalShallowSizeOf, MallocUnconditionalSizeOf,
 };
 use selectors::context::{MatchingContext, QuirksMode};
-use selectors::matching::matches_selector;
+use selectors::matching::{matches_selector, Statistics};
 use selectors::parser::{Component, ParseRelative, Selector, SelectorList};
 use selectors::OpaqueElement;
 use servo_arc::Arc;
@@ -248,7 +248,15 @@ impl<'a> ScopeTarget<'a> {
                     return false;
                 }
                 for selector in list.slice().iter() {
-                    if matches_selector(selector, 0, None, &element, context).0 {
+                    if matches_selector(
+                        selector,
+                        0,
+                        None,
+                        &element,
+                        context,
+                        &mut Statistics::default(),
+                        None,
+                    ) {
                         return true;
                     }
                 }
@@ -341,7 +349,15 @@ where
     let mut parent = Some(element);
     context.nest_for_scope_condition(Some(root), |context| {
         while let Some(p) = parent {
-            if matches_selector(selector, 0, None, &p, context).0 {
+            if matches_selector(
+                selector,
+                0,
+                None,
+                &p,
+                context,
+                &mut Statistics::default(),
+                None,
+            ) {
                 return true;
             }
             if p.opaque() == root {
