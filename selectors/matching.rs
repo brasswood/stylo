@@ -23,8 +23,8 @@ use derive_more::{Add, AddAssign, Div};
 use log::debug;
 use smallvec::SmallVec;
 use std::borrow::Borrow;
-use std::ops::AddAssign;
 // #[cfg(feature = "detailed_statistics")]
+#[cfg(any(feature = "detailed_statistics", feature = "time_fast_rejecting"))]
 use tsc_timer::Start;
 use tsc_timer::Duration;
 
@@ -305,8 +305,17 @@ where
 {
     // This is pretty much any(..) but manually inlined because the compiler
     // refuses to do so from querySelector / querySelectorAll.
+    let mut statistics = Statistics::default();
     for selector in selector_list.slice() {
-        let matches = matches_selector(selector, 0, None, element, context).0;
+        let matches = matches_selector(
+            selector,
+            0,
+            None,
+            element,
+            context,
+            &mut statistics,
+            None,
+        );
         if matches {
             return true;
         }
