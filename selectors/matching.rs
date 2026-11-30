@@ -441,7 +441,7 @@ where
             "How did we return unknown?"
         );
     }
-    (result.to_bool(true), stats)
+    result.to_bool(true)
 }
 
 /// Matches a selector from an interior offset while treating that compound as
@@ -562,22 +562,20 @@ where
     let not_matched_result_counts = context.take_not_matched_result_counts();
     #[cfg(feature = "detailed_statistics")]
     let slow_match_duration = start.elapsed();
+    #[cfg(not(feature = "detailed_statistics"))]
+    let slow_match_duration = Duration::default();
     let is_slow_accept = does_match == KleeneValue::True;
-    let stats = BloomQueryStats {
-        slow_rejects: usize::from(!is_slow_accept),
-        slow_accepts: usize::from(is_slow_accept),
+    record_slow_match(
+        selector,
+        is_slow_accept,
+        slow_match_duration,
+        false,
+        statistics,
+        selector_stats,
         #[cfg(feature = "detailed_statistics")]
         not_matched_result_counts,
-        #[cfg(feature = "detailed_statistics")]
-        time_slow_rejecting: if !is_slow_accept { slow_match_duration } else { Duration::default() },
-        #[cfg(feature = "detailed_statistics")]
-        time_slow_accepting: if is_slow_accept { slow_match_duration } else { Duration::default() },
-        ..BloomQueryStats::default()
-    };
-    (
-        does_match,
-        stats
-    )
+    );
+    does_match
 }
 
 /// Whether a compound selector matched, and whether it was the rightmost
