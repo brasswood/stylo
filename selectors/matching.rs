@@ -443,7 +443,7 @@ where
     let not_matched_result_counts = context.take_not_matched_result_counts();
     #[cfg(not(feature = "detailed_statistics"))]
     let duration = Duration::default();
-    let matched = does_match == KleeneValue::True;
+    let matched = does_match.to_bool(true);
     record_slow_match(
         selector,
         matched,
@@ -454,7 +454,7 @@ where
         #[cfg(feature = "detailed_statistics")]
         not_matched_result_counts,
     );
-    does_match.to_bool(true)
+    matched
 }
 
 /// Matches only the rightmost compound selector, treating it as the subject.
@@ -483,7 +483,7 @@ where
     let not_matched_result_counts = context.take_not_matched_result_counts();
     #[cfg(not(feature = "detailed_statistics"))]
     let duration = Duration::default();
-    let matched = result == KleeneValue::True;
+    let matched = result.to_bool(true);
     record_slow_match(
         selector,
         matched,
@@ -494,7 +494,7 @@ where
         #[cfg(feature = "detailed_statistics")]
         not_matched_result_counts,
     );
-    result.to_bool(true)
+    matched
 }
 
 /// Same as `matches_selector`, but returns the Kleene value as-is.
@@ -532,7 +532,7 @@ where
     let slow_match_duration = start.elapsed();
     #[cfg(not(feature = "detailed_statistics"))]
     let slow_match_duration = Duration::default();
-    let is_slow_accept = does_match == KleeneValue::True;
+    let is_slow_accept = does_match.to_bool(true);
     record_slow_match(
         selector,
         is_slow_accept,
