@@ -719,8 +719,6 @@ where
         let last_depth = if entry.matches_descendants { usize::MAX } else { element_depth + 1 };
         bless_list.push((entry, last_depth));
     }
-    #[cfg(feature = "detailed_statistics")]
-    let duration = duration;
     #[cfg(not(feature = "detailed_statistics"))]
     let duration = tsc_timer::Duration::default();
     Some(duration)
