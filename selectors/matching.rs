@@ -537,6 +537,7 @@ where
 }
 
 /// Matches one selector from an interior offset while treating that compound as the subject.
+#[cfg_attr(not(feature = "debug_element"), inline(always))]
 pub fn matches_selector_at_offset_as_subject<'a, E>(
     selector: &'a Selector<E::Impl>,
     offset: usize,
@@ -552,30 +553,26 @@ where
     if !check_selector_bloom_filter(hashes, context.bloom_filter, statistics, true) {
         return false;
     }
-    #[cfg(feature = "detailed_statistics")]
-    let start = Start::now();
-    let does_match = matches_complex_selector(
-        selector.iter_from(offset),
-        element,
+    let (does_match, sample) = measure_slow_match(
         context,
-        SubjectOrPseudoElement::Yes,
+        per_match_stats.is_some(),
+        #[inline(always)]
+        |context| {
+            matches_complex_selector(
+                selector.iter_from(offset), element, context, SubjectOrPseudoElement::Yes,
+            )
+        },
     );
-    #[cfg(feature = "detailed_statistics")]
-    let duration = start.elapsed();
-    #[cfg(feature = "detailed_statistics")]
-    let not_matched_result_counts = context.take_not_matched_result_counts();
-    #[cfg(not(feature = "detailed_statistics"))]
-    let duration = Duration::default();
     let matched = does_match == KleeneValue::True;
     record_slow_match(
         selector,
         matched,
-        duration,
+        sample.duration,
         statistics,
         per_match_stats,
         true,
         #[cfg(feature = "detailed_statistics")]
-        not_matched_result_counts,
+        sample.not_matched_result_counts,
     );
     does_match.to_bool(true)
 }
@@ -591,31 +588,26 @@ pub fn matches_rightmost_compound<'a, E>(
 where
     E: Element,
 {
-    #[cfg(feature = "detailed_statistics")]
-    let start = Start::now();
-    let mut selector_iter = selector.iter();
-    let result = matches_compound_selector(
-        &mut selector_iter,
-        element,
+    let (result, sample) = measure_slow_match(
         context,
-        SubjectOrPseudoElement::Yes,
+        per_match_stats.is_some(),
+        #[inline(always)]
+        |context| {
+            matches_compound_selector(
+                &mut selector.iter(), element, context, SubjectOrPseudoElement::Yes,
+            )
+        },
     );
-    #[cfg(feature = "detailed_statistics")]
-    let duration = start.elapsed();
-    #[cfg(feature = "detailed_statistics")]
-    let not_matched_result_counts = context.take_not_matched_result_counts();
-    #[cfg(not(feature = "detailed_statistics"))]
-    let duration = Duration::default();
     let matched = result == KleeneValue::True;
     record_slow_match(
         selector,
         matched,
-        duration,
+        sample.duration,
         statistics,
         per_match_stats,
         false,
         #[cfg(feature = "detailed_statistics")]
-        not_matched_result_counts,
+        sample.not_matched_result_counts,
     );
     result.to_bool(true)
 }
