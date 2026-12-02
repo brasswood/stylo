@@ -29,7 +29,6 @@ use selectors::matching::{
 use selectors::matching::{
     matches_selector, MatchingContext, PerMatchStats, Statistics,
 };
-#[cfg(not(feature = "detailed_statistics"))]
 use selectors::matching::matches_selector_at_offset_as_subject;
 use selectors::parser::{Combinator, Component, Selector, SelectorIter};
 use smallvec::SmallVec;
@@ -697,7 +696,7 @@ impl SelectorMap<Rule> {
         let mut stats = Statistics::default();
 
         #[cfg(feature = "detailed_statistics")]
-        {
+        if per_match_stats.is_some() {
             scope_proximities.clear();
             matches_selector_batched(
                 rules,
@@ -750,8 +749,10 @@ impl SelectorMap<Rule> {
                     scope_proximity,
                 );
             }
+            stats.times._time_inside_buckets =
+                stats.times.slow_rejecting + stats.times.slow_accepting;
+            return stats;
         }
-        #[cfg(not(feature = "detailed_statistics"))]
         for rule in rules {
             Self::match_rule(
                 rule,
@@ -769,11 +770,6 @@ impl SelectorMap<Rule> {
             );
         }
 
-        #[cfg(feature = "detailed_statistics")]
-        {
-            stats.times._time_inside_buckets =
-                stats.times.slow_rejecting + stats.times.slow_accepting;
-        }
         stats
     }
 
@@ -935,11 +931,11 @@ impl SelectorMap<UniversalTailRule> {
         E: SelectorMapElement + StyleSharingElement,
     {
         #[cfg(feature = "detailed_statistics")]
-        let start = Start::now();
+        let start = per_match_stats.as_ref().map(|_| Start::now());
         let mut hits = 0;
         let mut stats = Statistics::default();
         #[cfg(feature = "detailed_statistics")]
-        {
+        if per_match_stats.is_some() {
             candidates.clear();
             self.lookup(element, matching_context.quirks_mode(), None, |entry| {
                 hits += 1;
@@ -947,8 +943,7 @@ impl SelectorMap<UniversalTailRule> {
                 true
             });
         }
-        #[cfg(not(feature = "detailed_statistics"))]
-        {
+        if !cfg!(feature = "detailed_statistics") || per_match_stats.is_none() {
             self.lookup(element, matching_context.quirks_mode(), None, |entry| {
                 hits += 1;
                 let matched = matches_selector_at_offset_as_subject(
@@ -968,11 +963,11 @@ impl SelectorMap<UniversalTailRule> {
         }
         #[cfg(feature = "detailed_statistics")]
         {
-            stats.times.querying_activation_selector_map = start.elapsed();
+            stats.times.querying_activation_selector_map = start.map(|s| s.elapsed()).unwrap_or_default();
         }
 
         #[cfg(feature = "detailed_statistics")]
-        {
+        if per_match_stats.is_some() {
             let mut matching_rules: SmallVec<[&'selectormap UniversalTailRule; 16]> =
                 SmallVec::new();
             matches_selector_at_offset_as_subject_batched(
@@ -1001,7 +996,6 @@ impl SelectorMap<UniversalTailRule> {
     }
 }
 
-#[cfg(not(feature = "detailed_statistics"))]
 fn match_bless_universal_bucket_rule<'a, E>(
     entry: &'a UniversalBucketRule,
     element: E,
@@ -1045,7 +1039,7 @@ impl SelectorMap<UniversalBucketRule> {
         E: SelectorMapElement + StyleSharingElement,
     {
         #[cfg(feature = "detailed_statistics")]
-        let start = Start::now();
+        let start = per_match_stats.as_ref().map(|_| Start::now());
         let mut hits = 0;
         let mut stats = Statistics::default();
         #[cfg(feature = "detailed_statistics")]
@@ -1064,9 +1058,10 @@ impl SelectorMap<UniversalBucketRule> {
             }
             hits += 1;
             #[cfg(feature = "detailed_statistics")]
-            candidates.push(entry);
-            #[cfg(not(feature = "detailed_statistics"))]
-            {
+            if per_match_stats.is_some() {
+                candidates.push(entry);
+            }
+            if !cfg!(feature = "detailed_statistics") || per_match_stats.is_none() {
                 match_bless_universal_bucket_rule(
                     entry,
                     element,
@@ -1083,8 +1078,8 @@ impl SelectorMap<UniversalBucketRule> {
         stats.counts.tail_selector_map_hits = hits;
 
         #[cfg(feature = "detailed_statistics")]
-        {
-            stats.times.querying_activation_selector_map = start.elapsed();
+        if per_match_stats.is_some() {
+            stats.times.querying_activation_selector_map = start.map(|s| s.elapsed()).unwrap_or_default();
             let mut matching_rules: SmallVec<[&'selectormap UniversalBucketRule; 16]> =
                 SmallVec::new();
             matches_selector_at_offset_as_subject_batched(
