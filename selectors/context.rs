@@ -233,6 +233,8 @@ where
     pub selector_caches: &'a mut SelectorCaches,
     #[cfg(feature = "detailed_statistics")]
     not_matched_result_counts: NotMatchedResultCounts,
+    #[cfg(feature = "detailed_statistics")]
+    pub(crate) collect_not_matched_result_counts: bool,
 
     classes_and_ids_case_sensitivity: CaseSensitivity,
     _impl: ::std::marker::PhantomData<Impl>,
@@ -295,6 +297,8 @@ where
             selector_caches,
             #[cfg(feature = "detailed_statistics")]
             not_matched_result_counts: NotMatchedResultCounts::default(),
+            #[cfg(feature = "detailed_statistics")]
+            collect_not_matched_result_counts: false,
             _impl: ::std::marker::PhantomData,
         }
     }
@@ -345,7 +349,9 @@ where
     #[cfg(feature = "detailed_statistics")]
     #[inline]
     pub fn note_not_matched_result(&mut self, result: SelectorMatchingResult) {
-        self.not_matched_result_counts.record(result);
+        if self.collect_not_matched_result_counts {
+            self.not_matched_result_counts.record(result);
+        }
     }
 
     #[cfg(feature = "detailed_statistics")]

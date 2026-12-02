@@ -660,6 +660,35 @@ where
         selector,
         is_slow_accept,
         slow_match_duration,
+/// Collect expensive diagnostics only for the explicitly requested statistics pass.
+#[inline(always)]
+fn measure_slow_match<Impl: SelectorImpl>(
+    context: &mut MatchingContext<Impl>,
+    _collect: bool,
+    match_selector: impl FnOnce(&mut MatchingContext<Impl>) -> KleeneValue,
+) -> (KleeneValue, SlowMatchStats) {
+    #[cfg(feature = "detailed_statistics")]
+    if _collect {
+        let previous = context.collect_not_matched_result_counts;
+        context.collect_not_matched_result_counts = true;
+        let start = Start::now();
+        let result = match_selector(context);
+        let duration = start.elapsed();
+        let not_matched_result_counts = context.take_not_matched_result_counts();
+        context.collect_not_matched_result_counts = previous;
+        return (result, SlowMatchStats {
+            accepted: result == KleeneValue::True,
+            duration,
+            not_matched_result_counts,
+        });
+    }
+    let result = match_selector(context);
+    (result, SlowMatchStats {
+        accepted: result == KleeneValue::True,
+        ..Default::default()
+    })
+}
+
         statistics,
         per_match_stats,
         false,
