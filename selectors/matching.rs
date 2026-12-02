@@ -1606,7 +1606,8 @@ pub(crate) fn compound_matches_featureless_host<Impl: SelectorImpl>(
 }
 
 /// Determines whether the given element matches the given compound selector.
-#[inline]
+// Keep the simple-selector loop inlined even with the diagnostic path compiled in.
+#[inline(always)]
 fn matches_compound_selector<E>(
     selector_iter: &mut SelectorIter<E::Impl>,
     element: &E,
@@ -1634,12 +1635,18 @@ where
         rightmost,
         quirks_data,
     };
-    KleeneValue::any_false(selector_iter, |simple| {
-        matches_simple_selector(simple, element, &mut local_context)
-    })
+    let mut result = KleeneValue::True;
+    for simple in selector_iter {
+        result &= matches_simple_selector(simple, element, &mut local_context);
+        if result == KleeneValue::False {
+            return result;
+        }
+    }
+    result
 }
 
 /// Determines whether the given element matches the given single selector.
+#[cfg_attr(feature = "detailed_statistics", inline(always))]
 fn matches_simple_selector<E>(
     selector: &Component<E::Impl>,
     element: &E,
