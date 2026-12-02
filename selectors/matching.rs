@@ -94,14 +94,13 @@ bitflags! {
 
 /// Statistics for one selector that made it through the bloom filter.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SlowMatchStats {
-    pub accepted: bool,
+pub struct SlowRejectStats {
     pub duration: Duration,
     #[cfg(feature = "detailed_statistics")]
     pub not_matched_result_counts: NotMatchedResultCounts,
 }
 
-pub type SelectorStats<'a, Impl> = Vec<(&'a Selector<Impl>, SlowMatchStats)>;
+pub type SelectorStats<'a, Impl> = Vec<(&'a Selector<Impl>, SlowRejectStats)>;
 
 /// A struct for returning statistics
 #[derive(Default, Debug, Div, Clone, Copy, Add, AddAssign, PartialEq, Eq)]
@@ -665,16 +664,17 @@ fn record_slow_match<'a, Impl: SelectorImpl>(
     } else {
         statistics.times.slow_rejecting += duration;
     }
-    if let Some(selector_stats) = selector_stats {
-        selector_stats.push((
-            selector,
-            SlowMatchStats {
-                accepted,
-                duration,
-                #[cfg(feature = "detailed_statistics")]
-                not_matched_result_counts,
-            },
-        ));
+    if !accepted {
+        if let Some(selector_stats) = selector_stats {
+            selector_stats.push((
+                selector,
+                SlowRejectStats {
+                    duration,
+                    #[cfg(feature = "detailed_statistics")]
+                    not_matched_result_counts,
+                },
+            ));
+        }
     }
 }
 
