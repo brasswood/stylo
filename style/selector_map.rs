@@ -286,7 +286,7 @@ impl<T> SelectorMap<T> {
 /// Reusable buffers for collecting selector-map rule hits and their matches.
 #[cfg(feature = "detailed_statistics")]
 pub struct StagedRuleBuffers<'a> {
-    candidates: Vec<&'a Rule>,
+    candidates: Vec<&'a [Rule]>,
     universal_bucket_candidates: Vec<&'a UniversalBucketRule>,
     pub(crate) slow_match_candidates: Vec<(&'a Selector<SelectorImpl>, &'a Rule)>,
     pub(crate) matching_candidates: Vec<&'a Rule>,
@@ -298,7 +298,7 @@ impl<'a> StagedRuleBuffers<'a> {
     /// Creates buffers sized for each selector map's maximum candidate count.
     pub fn with_capacity(rule_capacity: usize, universal_bucket_capacity: usize) -> Self {
         Self {
-            candidates: Vec::with_capacity(rule_capacity),
+            candidates: Vec::new(),
             universal_bucket_candidates: Vec::with_capacity(universal_bucket_capacity),
             slow_match_candidates: Vec::with_capacity(rule_capacity),
             matching_candidates: Vec::with_capacity(rule_capacity),
@@ -392,7 +392,7 @@ impl SelectorMap<Rule> {
         if rule_hash_target.is_root() {
             hits += self.root.len();
             #[cfg(feature = "detailed_statistics")]
-            staged_rules.extend(self.root.iter());
+            staged_rules.push(&self.root);
             #[cfg(not(feature = "detailed_statistics"))]
             let _ = stats += SelectorMap::get_matching_rules(
                 element,
@@ -413,7 +413,7 @@ impl SelectorMap<Rule> {
             if let Some(rules) = self.id_hash.get(id, quirks_mode) {
                 hits += rules.len();
                 #[cfg(feature = "detailed_statistics")]
-                staged_rules.extend(rules.iter());
+                staged_rules.push(rules);
                 #[cfg(not(feature = "detailed_statistics"))]
                 let _ = stats += SelectorMap::get_matching_rules(
                     element,
@@ -435,7 +435,7 @@ impl SelectorMap<Rule> {
         if rule_hash_target.state().intersects(ElementState::RARE_PSEUDO_CLASS_STATES.complement()) {
             hits += self.common_pseudo_classes.len();
             #[cfg(feature = "detailed_statistics")]
-            staged_rules.extend(self.common_pseudo_classes.iter());
+            staged_rules.push(&self.common_pseudo_classes);
             #[cfg(not(feature = "detailed_statistics"))]
             let _ = stats += SelectorMap::get_matching_rules(
                 element,
@@ -456,7 +456,7 @@ impl SelectorMap<Rule> {
             if let Some(rules) = self.class_hash.get(&class, quirks_mode) {
                 hits += rules.len();
                 #[cfg(feature = "detailed_statistics")]
-                staged_rules.extend(rules.iter());
+                staged_rules.push(rules);
                 #[cfg(not(feature = "detailed_statistics"))]
                 let _ = stats += SelectorMap::get_matching_rules(
                     element,
@@ -478,7 +478,7 @@ impl SelectorMap<Rule> {
             if let Some(rules) = self.attribute_hash.get(name) {
                 hits += rules.len();
                 #[cfg(feature = "detailed_statistics")]
-                staged_rules.extend(rules.iter());
+                staged_rules.push(rules);
                 #[cfg(not(feature = "detailed_statistics"))]
                 let _ = stats += SelectorMap::get_matching_rules(
                     element,
@@ -499,7 +499,7 @@ impl SelectorMap<Rule> {
         if let Some(rules) = self.local_name_hash.get(rule_hash_target.local_name()) {
             hits += rules.len();
             #[cfg(feature = "detailed_statistics")]
-            staged_rules.extend(rules.iter());
+            staged_rules.push(rules);
             #[cfg(not(feature = "detailed_statistics"))]
             let _ = stats += SelectorMap::get_matching_rules(
                 element,
@@ -522,7 +522,7 @@ impl SelectorMap<Rule> {
         {
             hits += self.rare_pseudo_classes.len();
             #[cfg(feature = "detailed_statistics")]
-            staged_rules.extend(self.rare_pseudo_classes.iter());
+            staged_rules.push(&self.rare_pseudo_classes);
             #[cfg(not(feature = "detailed_statistics"))]
             let _ = stats += SelectorMap::get_matching_rules(
                 element,
@@ -542,7 +542,7 @@ impl SelectorMap<Rule> {
         if let Some(rules) = self.namespace_hash.get(rule_hash_target.namespace()) {
             hits += rules.len();
             #[cfg(feature = "detailed_statistics")]
-            staged_rules.extend(rules.iter());
+            staged_rules.push(rules);
             #[cfg(not(feature = "detailed_statistics"))]
             let _ = stats += SelectorMap::get_matching_rules(
                 element,
@@ -561,7 +561,7 @@ impl SelectorMap<Rule> {
 
         hits += self.other.len();
         #[cfg(feature = "detailed_statistics")]
-        staged_rules.extend(self.other.iter());
+        staged_rules.push(&self.other);
         #[cfg(not(feature = "detailed_statistics"))]
         let _ = stats += SelectorMap::get_matching_rules(
             element,
@@ -579,7 +579,7 @@ impl SelectorMap<Rule> {
         if !skip_universal_tails {
             hits += self.universal_tails.len();
             #[cfg(feature = "detailed_statistics")]
-            staged_rules.extend(self.universal_tails.iter());
+            staged_rules.push(&self.universal_tails);
             #[cfg(not(feature = "detailed_statistics"))]
             let _ = stats += SelectorMap::get_matching_rules(
                 element,
@@ -598,7 +598,7 @@ impl SelectorMap<Rule> {
         if !skip_universal_buckets {
             hits += self.universal_buckets.len();
             #[cfg(feature = "detailed_statistics")]
-            staged_rules.extend(self.universal_buckets.iter());
+            staged_rules.push(&self.universal_buckets);
             #[cfg(not(feature = "detailed_statistics"))]
             let _ = stats += SelectorMap::get_matching_rules(
                 element,
@@ -621,7 +621,7 @@ impl SelectorMap<Rule> {
             let candidate_rules = staged_rules.as_slice();
             stats += SelectorMap::get_matching_rules(
                 element,
-                candidate_rules.iter().copied(),
+                candidate_rules.iter().flat_map(|rules| rules.iter()),
                 &mut staged_rule_buffers.slow_match_candidates,
                 &mut staged_rule_buffers.matching_candidates,
                 &mut staged_rule_buffers.scope_proximities,
