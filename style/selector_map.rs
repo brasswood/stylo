@@ -383,7 +383,7 @@ impl SelectorMap<Rule> {
         let mut stats = Statistics::default();
 
         #[cfg(feature = "detailed_statistics")]
-        let start = Start::now();
+        let start = per_match_stats.as_ref().map(|_| Start::now());
         #[cfg(feature = "detailed_statistics")]
         staged_rule_buffers.candidates.clear();
         #[cfg(feature = "detailed_statistics")]
@@ -617,7 +617,34 @@ impl SelectorMap<Rule> {
         stats.counts.selector_map_hits = hits;
         #[cfg(feature = "detailed_statistics")]
         {
-            stats.times.querying_selector_map = start.elapsed();
+            stats.times.querying_selector_map = start.map(|s| s.elapsed()).unwrap_or_default();
+            if per_match_stats.is_none() {
+                // Preserve the ordinary slice loop; diagnostic batching adds
+                // work even when all its clocks and counters are disabled.
+                let include_starting_style = matches!(
+                    matching_context.include_starting_style,
+                    selectors::matching::IncludeStartingStyle::Yes
+                );
+                for rules in staged_rules.iter() {
+                    for rule in *rules {
+                        Self::match_rule(
+                            rule,
+                            element,
+                            matching_rules_list,
+                            matching_selectors.as_deref_mut(),
+                            None,
+                            matching_context,
+                            cascade_level,
+                            cascade_data,
+                            stylist,
+                            include_starting_style,
+                            debug_html_str,
+                            &mut stats,
+                        );
+                    }
+                }
+                return stats;
+            }
             let candidate_rules = staged_rules.as_slice();
             stats += SelectorMap::get_matching_rules(
                 element,
@@ -750,7 +777,6 @@ impl SelectorMap<Rule> {
         stats
     }
 
-    #[cfg(not(feature = "detailed_statistics"))]
     fn match_rule<'rule, E>(
         rule: &'rule Rule,
         element: E,
