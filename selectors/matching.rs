@@ -629,29 +629,37 @@ where
     if !check_selector_bloom_filter(hashes, context.bloom_filter, statistics, false) {
         return KleeneValue::False;
     }
-    #[cfg(feature = "detailed_statistics")]
-    let start = Start::now();
-    let does_match = matches_complex_selector(
-        selector.iter_from(offset),
-        element,
+    let (does_match, sample) = measure_slow_match(
         context,
-        if selector.is_rightmost(offset) {
-            SubjectOrPseudoElement::Yes
-        } else {
-            SubjectOrPseudoElement::No
+        per_match_stats.is_some(),
+        #[inline(always)]
+        |context| {
+            matches_complex_selector(
+                selector.iter_from(offset),
+                element,
+                context,
+                if selector.is_rightmost(offset) {
+                    SubjectOrPseudoElement::Yes
+                } else {
+                    SubjectOrPseudoElement::No
+                },
+            )
         },
     );
-    #[cfg(feature = "detailed_statistics")]
-    let slow_match_duration = start.elapsed();
-    #[cfg(feature = "detailed_statistics")]
-    let not_matched_result_counts = context.take_not_matched_result_counts();
-    #[cfg(not(feature = "detailed_statistics"))]
-    let slow_match_duration = Duration::default();
     let is_slow_accept = does_match == KleeneValue::True;
     record_slow_match(
         selector,
         is_slow_accept,
-        slow_match_duration,
+        sample.duration,
+        statistics,
+        per_match_stats,
+        false,
+        #[cfg(feature = "detailed_statistics")]
+        sample.not_matched_result_counts,
+    );
+    does_match
+}
+
 /// Collect expensive diagnostics only for the explicitly requested statistics pass.
 #[inline(always)]
 fn measure_slow_match<Impl: SelectorImpl>(
@@ -679,15 +687,6 @@ fn measure_slow_match<Impl: SelectorImpl>(
         accepted: result == KleeneValue::True,
         ..Default::default()
     })
-}
-
-        statistics,
-        per_match_stats,
-        false,
-        #[cfg(feature = "detailed_statistics")]
-        not_matched_result_counts,
-    );
-    does_match
 }
 
 fn record_slow_match<'a, Impl: SelectorImpl>(
