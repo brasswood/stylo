@@ -676,6 +676,8 @@ impl SelectorMap<UniversalTailRule> {
     }
 }
 
+// Analogous to SelectorMap::get_matching_selectors because it's called inside get_matching_universal_tails
+// But not analogous to it because it runs for one rule whereas get_matching_selectors runs for a list of rules.
 fn try_bless_universal_bucket_rule<'a, E>(
     entry: &'a UniversalBucketRule,
     element: E,
@@ -685,7 +687,7 @@ fn try_bless_universal_bucket_rule<'a, E>(
     matching_context: &mut MatchingContext<E::Impl>,
     statistics: &mut Statistics,
     selector_stats: Option<&mut SelectorStats<'a, SelectorImpl>>,
-) -> Option<tsc_timer::Duration>
+)
 where
     E: SelectorMapElement + StyleSharingElement,
 {
@@ -700,11 +702,9 @@ where
             && candidate.rule.selector == entry.rule.selector
     });
     if is_active || already_seen {
-        return None;
+        return;
     }
     seen.push(entry);
-    #[cfg(feature = "detailed_statistics")]
-    let start = Start::now();
     let matched = matches_selector_at_offset_as_subject(
         &entry.rule.selector,
         entry.activation_offset,
@@ -713,15 +713,10 @@ where
         statistics,
         selector_stats,
     );
-    #[cfg(feature = "detailed_statistics")]
-    let duration = start.elapsed();
     if matched {
         let last_depth = if entry.matches_descendants { usize::MAX } else { element_depth + 1 };
         bless_list.push((entry, last_depth));
     }
-    #[cfg(not(feature = "detailed_statistics"))]
-    let duration = tsc_timer::Duration::default();
-    Some(duration)
 }
 
 impl SelectorMap<UniversalBucketRule> {
@@ -739,13 +734,14 @@ impl SelectorMap<UniversalBucketRule> {
     {
         #[cfg(feature = "detailed_statistics")]
         let start = Start::now();
-        #[cfg(feature = "detailed_statistics")]
-        let mut matching_time = tsc_timer::Duration::from_cycles(0);
         let mut hits = 0;
         let mut stats = Statistics::default();
         let mut seen: SmallVec<[&UniversalBucketRule; 4]> = SmallVec::new();
         self.lookup(element, matching_context.quirks_mode(), None, |entry| {
-            if let Some(_duration) = try_bless_universal_bucket_rule(
+            #[cfg(feature = "detailed_statistics")]
+            let start = Start::now();
+            hits += 1;
+            try_bless_universal_bucket_rule(
                 entry,
                 element,
                 element_depth,
@@ -754,19 +750,16 @@ impl SelectorMap<UniversalBucketRule> {
                 matching_context,
                 &mut stats,
                 selector_stats.as_deref_mut(),
-            ) {
-                hits += 1;
-                #[cfg(feature = "detailed_statistics")]
-                {
-                    matching_time += _duration;
-                }
+            );
+            #[cfg(feature = "detailed_statistics")]
+            {
+                stats.times._time_inside_buckets += start.elapsed();
             }
             true
         });
         #[cfg(feature = "detailed_statistics")]
         {
-            stats.times._time_inside_buckets = matching_time;
-            stats.times.querying_selector_map = start.elapsed() - matching_time;
+            stats.times.querying_selector_map = start.elapsed() - stats.times._time_inside_buckets;
         }
         stats.counts.tail_selector_map_hits = hits;
         stats
