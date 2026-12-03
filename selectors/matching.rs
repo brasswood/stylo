@@ -338,6 +338,9 @@ where
     });
     let bloom_duration = start.elapsed();
     statistics.times.checking_bloom_filter += bloom_duration;
+    if slow_match_candidates.is_empty() {
+        return;
+    }
 
     let bloom_filter = context.bloom_filter;
     context.bloom_filter = None;
@@ -400,12 +403,19 @@ pub fn matches_selector_at_offset_as_subject_batched<'a, E, Candidate>(
 where
     E: Element,
 {
+    // Most elements have no activation candidates; skip the timers for them.
+    if candidates.is_empty() {
+        return;
+    }
     let start = Start::now();
     candidates.retain(|candidate| {
         check_selector_bloom_filter(hashes_for(candidate), context.bloom_filter, statistics, true)
     });
     let bloom_duration = start.elapsed();
     statistics.times.checking_bloom_filter += bloom_duration;
+    if candidates.is_empty() {
+        return;
+    }
 
     let bloom_filter = context.bloom_filter;
     context.bloom_filter = None;
