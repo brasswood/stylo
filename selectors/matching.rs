@@ -447,6 +447,7 @@ where
     let not_matched_result_counts = context.take_not_matched_result_counts();
     let matched = does_match.to_bool(true);
     record_slow_match(
+        #[cfg(feature = "detailed_statistics")]
         selector,
         matched,
         #[cfg(feature = "detailed_statistics")]
@@ -488,6 +489,7 @@ where
     let not_matched_result_counts = context.take_not_matched_result_counts();
     let matched = result.to_bool(true);
     record_slow_match(
+        #[cfg(feature = "detailed_statistics")]
         selector,
         matched,
         #[cfg(feature = "detailed_statistics")]
@@ -538,6 +540,7 @@ where
     let slow_match_duration = start.elapsed();
     let is_slow_accept = does_match.to_bool(true);
     record_slow_match(
+        #[cfg(feature = "detailed_statistics")]
         selector,
         is_slow_accept,
         #[cfg(feature = "detailed_statistics")]
@@ -650,7 +653,8 @@ where
     CompoundSelectorMatchingResult::FullyMatched
 }
 
-fn record_slow_match<'a, Impl: SelectorImpl>(
+fn record_slow_match<#[cfg(feature = "detailed_statistics")] 'a, #[cfg(feature = "detailed_statistics")] Impl: SelectorImpl>(
+    #[cfg(feature = "detailed_statistics")]
     selector: &'a Selector<Impl>,
     accepted: bool,
     #[cfg(feature = "detailed_statistics")]
