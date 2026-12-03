@@ -653,6 +653,7 @@ where
     CompoundSelectorMatchingResult::FullyMatched
 }
 
+#[inline(always)]
 fn record_slow_match<#[cfg(feature = "detailed_statistics")] 'a, #[cfg(feature = "detailed_statistics")] Impl: SelectorImpl>(
     #[cfg(feature = "detailed_statistics")]
     selector: &'a Selector<Impl>,
