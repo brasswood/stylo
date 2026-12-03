@@ -343,6 +343,8 @@ impl SelectorMap<Rule> {
             debug_html_str,
             #[cfg(feature = "detailed_statistics")]
             &mut staged_rule_buffers,
+            #[cfg(feature = "detailed_statistics")]
+            &mut Start::now(),
         )
     }
 
@@ -368,6 +370,9 @@ impl SelectorMap<Rule> {
         // Reused by the detailed-statistics traversal to avoid per-element allocations.
         #[cfg(feature = "detailed_statistics")]
         staged_rule_buffers: &mut StagedRuleBuffers<'selectormap>,
+        // The traversal's running phase timer; querying starts at its last lap.
+        #[cfg(feature = "detailed_statistics")]
+        timer: &mut Start,
     ) -> Statistics
     where
         E: SelectorMapElement,
@@ -380,8 +385,6 @@ impl SelectorMap<Rule> {
         let mut hits = 0;
         let mut stats = Statistics::default();
 
-        #[cfg(feature = "detailed_statistics")]
-        let timer = &mut Start::now();
         #[cfg(feature = "detailed_statistics")]
         staged_rule_buffers.candidates.clear();
         #[cfg(feature = "detailed_statistics")]
@@ -893,12 +896,13 @@ impl SelectorMap<UniversalTailRule> {
         matching_context: &mut MatchingContext<E::Impl>,
         #[cfg(feature = "detailed_statistics")]
         candidates: &mut Vec<&'selectormap UniversalTailRule>,
+        // The traversal's running phase timer; querying starts at its last lap.
+        #[cfg(feature = "detailed_statistics")]
+        timer: &mut Start,
     ) -> Statistics
     where
         E: SelectorMapElement + StyleSharingElement,
     {
-        #[cfg(feature = "detailed_statistics")]
-        let timer = &mut Start::now();
         let mut hits = 0;
         let mut stats = Statistics::default();
         #[cfg(feature = "detailed_statistics")]
@@ -1001,12 +1005,13 @@ impl SelectorMap<UniversalBucketRule> {
         matching_context: &mut MatchingContext<E::Impl>,
         #[cfg(feature = "detailed_statistics")]
         staged_rule_buffers: &mut StagedRuleBuffers<'selectormap>,
+        // The traversal's running phase timer; querying starts at its last lap.
+        #[cfg(feature = "detailed_statistics")]
+        timer: &mut Start,
     ) -> Statistics
     where
         E: SelectorMapElement + StyleSharingElement,
     {
-        #[cfg(feature = "detailed_statistics")]
-        let timer = &mut Start::now();
         let mut hits = 0;
         let mut stats = Statistics::default();
         #[cfg(feature = "detailed_statistics")]
