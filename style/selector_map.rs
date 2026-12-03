@@ -671,7 +671,7 @@ impl SelectorMap<Rule> {
 
         #[cfg(feature = "detailed_statistics")]
         {
-            scope_proximities.clear();
+            let _ = scope_proximities;
             matches_selector_batched(
                 rules,
                 matching_context,
@@ -687,7 +687,7 @@ impl SelectorMap<Rule> {
                         debug_element_selector(element, html_str, &rule.selector);
                     }
 
-                    let scope_proximity = Self::match_rule_selector(
+                    let Some(scope_proximity) = Self::match_rule_selector(
                         selector,
                         rule,
                         element,
@@ -695,34 +695,24 @@ impl SelectorMap<Rule> {
                         cascade_data,
                         statistics,
                         per_match_stats.as_deref_mut(),
+                    ) else {
+                        return selectors::kleene_value::KleeneValue::False;
+                    };
+                    Self::match_rule_after_selector(
+                        rule,
+                        element,
+                        matching_rules,
+                        matching_selectors.as_deref_mut(),
+                        context,
+                        cascade_level,
+                        cascade_data,
+                        stylist,
+                        include_starting_style,
+                        scope_proximity,
                     );
-                    if let Some(scope_proximity) = scope_proximity {
-                        scope_proximities.push(scope_proximity);
-                        selectors::kleene_value::KleeneValue::True
-                    } else {
-                        selectors::kleene_value::KleeneValue::False
-                    }
+                    selectors::kleene_value::KleeneValue::True
                 },
             );
-
-            for (rule, scope_proximity) in matching_candidates
-                .iter()
-                .copied()
-                .zip(scope_proximities.iter().copied())
-            {
-                Self::match_rule_after_selector(
-                    rule,
-                    element,
-                    matching_rules,
-                    matching_selectors.as_deref_mut(),
-                    matching_context,
-                    cascade_level,
-                    cascade_data,
-                    stylist,
-                    include_starting_style,
-                    scope_proximity,
-                );
-            }
         }
         #[cfg(not(feature = "detailed_statistics"))]
         for rule in rules {
@@ -857,6 +847,7 @@ impl SelectorMap<Rule> {
     }
 
     #[cfg(feature = "detailed_statistics")]
+    #[inline(always)]
     fn match_rule_selector<'rule, E>(
         selector: &'rule Selector<SelectorImpl>,
         rule: &'rule Rule,
