@@ -290,7 +290,6 @@ pub struct StagedRuleBuffers<'a> {
     universal_bucket_candidates: Vec<&'a UniversalBucketRule>,
     pub(crate) slow_match_candidates: Vec<(&'a Selector<SelectorImpl>, &'a Rule)>,
     pub(crate) matching_candidates: Vec<&'a Rule>,
-    pub(crate) scope_proximities: Vec<ScopeProximity>,
 }
 
 #[cfg(feature = "detailed_statistics")]
@@ -302,7 +301,6 @@ impl<'a> StagedRuleBuffers<'a> {
             universal_bucket_candidates: Vec::with_capacity(universal_bucket_capacity),
             slow_match_candidates: Vec::with_capacity(rule_capacity),
             matching_candidates: Vec::with_capacity(rule_capacity),
-            scope_proximities: Vec::with_capacity(rule_capacity),
         }
     }
 }
@@ -624,7 +622,6 @@ impl SelectorMap<Rule> {
                 candidate_rules.iter().flat_map(|rules| rules.iter()),
                 &mut staged_rule_buffers.slow_match_candidates,
                 &mut staged_rule_buffers.matching_candidates,
-                &mut staged_rule_buffers.scope_proximities,
                 matching_rules_list,
                 matching_selectors.as_deref_mut(),
                 per_match_stats.as_deref_mut(),
@@ -647,8 +644,6 @@ impl SelectorMap<Rule> {
         slow_match_candidates: &mut Vec<(&'rule Selector<SelectorImpl>, &'rule Rule)>,
         #[cfg(feature = "detailed_statistics")]
         matching_candidates: &mut Vec<&'rule Rule>,
-        #[cfg(feature = "detailed_statistics")]
-        scope_proximities: &mut Vec<ScopeProximity>,
         matching_rules: &mut ApplicableDeclarationList,
         mut matching_selectors: Option<&mut SmallVec<[&'rule Selector<SelectorImpl>; 16]>>,
         mut per_match_stats: Option<&mut PerMatchStats<'rule, SelectorImpl>>,
@@ -671,7 +666,6 @@ impl SelectorMap<Rule> {
 
         #[cfg(feature = "detailed_statistics")]
         {
-            let _ = scope_proximities;
             matches_selector_batched(
                 rules,
                 matching_context,
