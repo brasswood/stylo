@@ -325,7 +325,8 @@ where
     let start = Start::now();
     slow_match_candidates.clear();
     matching_or_maybe_candidates.clear();
-    for candidate in candidates {
+    // Internal iteration lets flattened candidate slices compile to nested loops.
+    candidates.into_iter().for_each(|candidate| {
         if check_selector_bloom_filter(
             hashes_for(candidate),
             context.bloom_filter,
@@ -334,7 +335,7 @@ where
         ) {
             slow_match_candidates.push((selector_for(candidate), candidate));
         }
-    }
+    });
     let bloom_duration = start.elapsed();
     statistics.times.checking_bloom_filter += bloom_duration;
 
