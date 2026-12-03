@@ -165,6 +165,10 @@ pub struct TimingStats {
     /// Time spent checking the bloom filter for a batch of selectors
     pub checking_bloom_filter: Duration,
     #[cfg(feature = "detailed_statistics")]
+    /// Time spent slow matching selectors that passed the bloom filter,
+    /// measured once per batch so that it is cheap enough for timed runs.
+    pub slow_matching: Duration,
+    #[cfg(feature = "detailed_statistics")]
     /// Time spent slow rejecting a selector after all of the following happen:
     /// - Style sharing fails
     /// - Selector appears in the selector map
@@ -331,7 +335,8 @@ where
             slow_match_candidates.push((selector_for(candidate), candidate));
         }
     }
-    statistics.times.checking_bloom_filter += start.elapsed();
+    let bloom_duration = start.elapsed();
+    statistics.times.checking_bloom_filter += bloom_duration;
 
     let bloom_filter = context.bloom_filter;
     context.bloom_filter = None;
@@ -341,6 +346,7 @@ where
         }
     }
     context.bloom_filter = bloom_filter;
+    statistics.times.slow_matching += start.elapsed() - bloom_duration;
 }
 
 /// Matches selector candidates, treating unknown Kleene results as matches.
@@ -405,7 +411,8 @@ where
             matching_rules.push(candidate);
         }
     }
-    statistics.times.checking_bloom_filter += start.elapsed();
+    let bloom_duration = start.elapsed();
+    statistics.times.checking_bloom_filter += bloom_duration;
 
     let bloom_filter = context.bloom_filter;
     context.bloom_filter = None;
@@ -422,6 +429,7 @@ where
         )
     });
     context.bloom_filter = bloom_filter;
+    statistics.times.slow_matching += start.elapsed() - bloom_duration;
 }
 
 /// A result of selector matching, includes 3 failure types,
