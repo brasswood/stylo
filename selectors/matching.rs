@@ -445,12 +445,11 @@ where
     let duration = start.elapsed();
     #[cfg(feature = "detailed_statistics")]
     let not_matched_result_counts = context.take_not_matched_result_counts();
-    #[cfg(not(feature = "detailed_statistics"))]
-    let duration = Duration::default();
     let matched = does_match.to_bool(true);
     record_slow_match(
         selector,
         matched,
+        #[cfg(feature = "detailed_statistics")]
         duration,
         true,
         statistics,
@@ -487,12 +486,11 @@ where
     let duration = start.elapsed();
     #[cfg(feature = "detailed_statistics")]
     let not_matched_result_counts = context.take_not_matched_result_counts();
-    #[cfg(not(feature = "detailed_statistics"))]
-    let duration = Duration::default();
     let matched = result.to_bool(true);
     record_slow_match(
         selector,
         matched,
+        #[cfg(feature = "detailed_statistics")]
         duration,
         false,
         statistics,
@@ -538,12 +536,11 @@ where
     let not_matched_result_counts = context.take_not_matched_result_counts();
     #[cfg(feature = "detailed_statistics")]
     let slow_match_duration = start.elapsed();
-    #[cfg(not(feature = "detailed_statistics"))]
-    let slow_match_duration = Duration::default();
     let is_slow_accept = does_match.to_bool(true);
     record_slow_match(
         selector,
         is_slow_accept,
+        #[cfg(feature = "detailed_statistics")]
         slow_match_duration,
         false,
         statistics,
@@ -656,6 +653,7 @@ where
 fn record_slow_match<'a, Impl: SelectorImpl>(
     selector: &'a Selector<Impl>,
     accepted: bool,
+    #[cfg(feature = "detailed_statistics")]
     duration: Duration,
     is_activation: bool,
     statistics: &mut Statistics,
@@ -679,7 +677,6 @@ fn record_slow_match<'a, Impl: SelectorImpl>(
                 selector,
                 SlowRejectStats {
                     duration,
-                    #[cfg(feature = "detailed_statistics")]
                     not_matched_result_counts,
                 },
             ));
