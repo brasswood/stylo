@@ -947,11 +947,8 @@ impl SelectorMap<UniversalTailRule> {
 
         #[cfg(feature = "detailed_statistics")]
         {
-            let mut matching_rules: SmallVec<[&'selectormap UniversalTailRule; 16]> =
-                SmallVec::new();
             matches_selector_at_offset_as_subject_batched(
-                candidates.as_slice(),
-                &mut matching_rules,
+                candidates,
                 &element,
                 matching_context,
                 &mut stats,
@@ -961,7 +958,7 @@ impl SelectorMap<UniversalTailRule> {
                 per_match_stats.as_deref_mut(),
             );
 
-            for entry in matching_rules {
+            for &entry in candidates.iter() {
                 if !matching_selectors.contains(&&entry.rule.selector) {
                     matching_selectors.push(&entry.rule.selector);
                 }
@@ -1059,11 +1056,8 @@ impl SelectorMap<UniversalBucketRule> {
         #[cfg(feature = "detailed_statistics")]
         {
             stats.times.querying_activation_selector_map = start.elapsed();
-            let mut matching_rules: SmallVec<[&'selectormap UniversalBucketRule; 16]> =
-                SmallVec::new();
             matches_selector_at_offset_as_subject_batched(
-                candidates.as_slice(),
-                &mut matching_rules,
+                candidates,
                 &element,
                 matching_context,
                 &mut stats,
@@ -1073,7 +1067,7 @@ impl SelectorMap<UniversalBucketRule> {
                 per_match_stats.as_deref_mut(),
             );
 
-            for entry in matching_rules {
+            for &entry in candidates.iter() {
                 let last_depth = if entry.matches_descendants {
                     usize::MAX
                 } else {

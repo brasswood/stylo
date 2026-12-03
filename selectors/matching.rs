@@ -383,11 +383,11 @@ where
     );
 }
 
-/// Matches offset-selector candidates after checking their bloom filters as a batch.
+/// Matches offset-selector candidates after checking their bloom filters as a
+/// batch, keeping only the matching candidates in `candidates`.
 #[cfg(feature = "detailed_statistics")]
 pub fn matches_selector_at_offset_as_subject_batched<'a, E, Candidate>(
-    candidates: &[&'a Candidate],
-    matching_rules: &mut SmallVec<[&'a Candidate; 16]>,
+    candidates: &mut Vec<&'a Candidate>,
     element: &E,
     context: &mut MatchingContext<E::Impl>,
     statistics: &mut Statistics,
@@ -400,23 +400,15 @@ where
     E: Element,
 {
     let start = Start::now();
-    matching_rules.clear();
-    for candidate in candidates.iter().copied() {
-        if check_selector_bloom_filter(
-            hashes_for(candidate),
-            context.bloom_filter,
-            statistics,
-            true,
-        ) {
-            matching_rules.push(candidate);
-        }
-    }
+    candidates.retain(|candidate| {
+        check_selector_bloom_filter(hashes_for(candidate), context.bloom_filter, statistics, true)
+    });
     let bloom_duration = start.elapsed();
     statistics.times.checking_bloom_filter += bloom_duration;
 
     let bloom_filter = context.bloom_filter;
     context.bloom_filter = None;
-    matching_rules.retain(|candidate| {
+    candidates.retain(|candidate| {
         let candidate = *candidate;
         matches_selector_at_offset_as_subject(
             selector_for(candidate),
