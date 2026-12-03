@@ -552,8 +552,10 @@ where
     if !check_selector_bloom_filter(hashes, context.bloom_filter, statistics, true) {
         return false;
     }
+    // Per-match timing and result counts are only for the per-selector stats
+    // pass; recording them on every slow match would dominate timed runs.
     #[cfg(feature = "detailed_statistics")]
-    let start = Start::now();
+    let start = per_match_stats.is_some().then(Start::now);
     let does_match = matches_complex_selector(
         selector.iter_from(offset),
         element,
@@ -561,7 +563,7 @@ where
         SubjectOrPseudoElement::Yes,
     );
     #[cfg(feature = "detailed_statistics")]
-    let duration = start.elapsed();
+    let duration = start.map_or(Duration::default(), |start| start.elapsed());
     #[cfg(feature = "not_matched_result_counts")]
     let not_matched_result_counts = context.take_not_matched_result_counts();
     #[cfg(not(feature = "detailed_statistics"))]
@@ -591,8 +593,10 @@ pub fn matches_rightmost_compound<'a, E>(
 where
     E: Element,
 {
+    // Per-match timing and result counts are only for the per-selector stats
+    // pass; recording them on every slow match would dominate timed runs.
     #[cfg(feature = "detailed_statistics")]
-    let start = Start::now();
+    let start = per_match_stats.is_some().then(Start::now);
     let mut selector_iter = selector.iter();
     let result = matches_compound_selector(
         &mut selector_iter,
@@ -601,7 +605,7 @@ where
         SubjectOrPseudoElement::Yes,
     );
     #[cfg(feature = "detailed_statistics")]
-    let duration = start.elapsed();
+    let duration = start.map_or(Duration::default(), |start| start.elapsed());
     #[cfg(feature = "not_matched_result_counts")]
     let not_matched_result_counts = context.take_not_matched_result_counts();
     #[cfg(not(feature = "detailed_statistics"))]
@@ -637,8 +641,10 @@ where
     if !check_selector_bloom_filter(hashes, context.bloom_filter, statistics, false) {
         return KleeneValue::False;
     }
+    // Per-match timing and result counts are only for the per-selector stats
+    // pass; recording them on every slow match would dominate timed runs.
     #[cfg(feature = "detailed_statistics")]
-    let start = Start::now();
+    let start = per_match_stats.is_some().then(Start::now);
     let does_match = matches_complex_selector(
         selector.iter_from(offset),
         element,
@@ -650,7 +656,7 @@ where
         },
     );
     #[cfg(feature = "detailed_statistics")]
-    let slow_match_duration = start.elapsed();
+    let slow_match_duration = start.map_or(Duration::default(), |start| start.elapsed());
     #[cfg(feature = "not_matched_result_counts")]
     let not_matched_result_counts = context.take_not_matched_result_counts();
     #[cfg(not(feature = "detailed_statistics"))]
