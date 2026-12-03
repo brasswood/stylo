@@ -234,6 +234,8 @@ where
             &mut staged_rule_buffers.slow_match_candidates,
             #[cfg(feature = "detailed_statistics")]
             &mut staged_rule_buffers.matching_candidates,
+            #[cfg(feature = "detailed_statistics")]
+            &mut tsc_timer::Start::now(),
             &mut self.rules,
             None,
             None,

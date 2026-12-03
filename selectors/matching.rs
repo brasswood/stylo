@@ -307,6 +307,7 @@ pub fn matches_selector_kleene_batched<'a, Impl, Candidate>(
     candidates: impl IntoIterator<Item = &'a Candidate>,
     context: &mut MatchingContext<Impl>,
     statistics: &mut Statistics,
+    timer: &mut Start,
     is_activation: bool,
     mut selector_for: impl FnMut(&'a Candidate) -> &'a Selector<Impl>,
     mut hashes_for: impl FnMut(&'a Candidate) -> Option<&'a AncestorHashes>,
@@ -322,7 +323,6 @@ pub fn matches_selector_kleene_batched<'a, Impl, Candidate>(
 where
     Impl: SelectorImpl,
 {
-    let start = Start::now();
     slow_match_candidates.clear();
     matching_or_maybe_candidates.clear();
     // Internal iteration lets flattened candidate slices compile to nested loops.
@@ -336,8 +336,7 @@ where
             slow_match_candidates.push((selector_for(candidate), candidate));
         }
     });
-    let bloom_duration = start.elapsed();
-    statistics.times.checking_bloom_filter += bloom_duration;
+    statistics.times.checking_bloom_filter += timer.lap();
     if slow_match_candidates.is_empty() {
         return;
     }
@@ -350,7 +349,7 @@ where
         }
     }
     context.bloom_filter = bloom_filter;
-    statistics.times.slow_matching += start.elapsed() - bloom_duration;
+    statistics.times.slow_matching += timer.lap();
 }
 
 /// Matches selector candidates, treating unknown Kleene results as matches.
@@ -359,6 +358,7 @@ pub fn matches_selector_batched<'a, Impl, Candidate>(
     candidates: impl IntoIterator<Item = &'a Candidate>,
     context: &mut MatchingContext<Impl>,
     statistics: &mut Statistics,
+    timer: &mut Start,
     is_activation: bool,
     selector_for: impl FnMut(&'a Candidate) -> &'a Selector<Impl>,
     hashes_for: impl FnMut(&'a Candidate) -> Option<&'a AncestorHashes>,
@@ -378,6 +378,7 @@ where
         candidates,
         context,
         statistics,
+        timer,
         is_activation,
         selector_for,
         hashes_for,
@@ -395,6 +396,7 @@ pub fn matches_selector_at_offset_as_subject_batched<'a, E, Candidate>(
     element: &E,
     context: &mut MatchingContext<E::Impl>,
     statistics: &mut Statistics,
+    timer: &mut Start,
     mut selector_for: impl FnMut(&'a Candidate) -> &'a Selector<E::Impl>,
     mut hashes_for: impl FnMut(&'a Candidate) -> Option<&'a AncestorHashes>,
     mut offset_for: impl FnMut(&'a Candidate) -> usize,
@@ -403,16 +405,14 @@ pub fn matches_selector_at_offset_as_subject_batched<'a, E, Candidate>(
 where
     E: Element,
 {
-    // Most elements have no activation candidates; skip the timers for them.
+    // Most elements have no activation candidates; skip the timer for them.
     if candidates.is_empty() {
         return;
     }
-    let start = Start::now();
     candidates.retain(|candidate| {
         check_selector_bloom_filter(hashes_for(candidate), context.bloom_filter, statistics, true)
     });
-    let bloom_duration = start.elapsed();
-    statistics.times.checking_bloom_filter += bloom_duration;
+    statistics.times.checking_bloom_filter += timer.lap();
     if candidates.is_empty() {
         return;
     }
@@ -432,7 +432,7 @@ where
         )
     });
     context.bloom_filter = bloom_filter;
-    statistics.times.slow_matching += start.elapsed() - bloom_duration;
+    statistics.times.slow_matching += timer.lap();
 }
 
 /// A result of selector matching, includes 3 failure types,

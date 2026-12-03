@@ -381,7 +381,7 @@ impl SelectorMap<Rule> {
         let mut stats = Statistics::default();
 
         #[cfg(feature = "detailed_statistics")]
-        let start = Start::now();
+        let timer = &mut Start::now();
         #[cfg(feature = "detailed_statistics")]
         staged_rule_buffers.candidates.clear();
         #[cfg(feature = "detailed_statistics")]
@@ -615,13 +615,14 @@ impl SelectorMap<Rule> {
         stats.counts.selector_map_hits = hits;
         #[cfg(feature = "detailed_statistics")]
         {
-            stats.times.querying_selector_map = start.elapsed();
+            stats.times.querying_selector_map = timer.lap();
             let candidate_rules = staged_rules.as_slice();
             stats += SelectorMap::get_matching_rules(
                 element,
                 candidate_rules.iter().flat_map(|rules| rules.iter()),
                 &mut staged_rule_buffers.slow_match_candidates,
                 &mut staged_rule_buffers.matching_candidates,
+                timer,
                 matching_rules_list,
                 matching_selectors.as_deref_mut(),
                 per_match_stats.as_deref_mut(),
@@ -644,6 +645,8 @@ impl SelectorMap<Rule> {
         slow_match_candidates: &mut Vec<(&'rule Selector<SelectorImpl>, &'rule Rule)>,
         #[cfg(feature = "detailed_statistics")]
         matching_candidates: &mut Vec<&'rule Rule>,
+        #[cfg(feature = "detailed_statistics")]
+        timer: &mut Start,
         matching_rules: &mut ApplicableDeclarationList,
         mut matching_selectors: Option<&mut SmallVec<[&'rule Selector<SelectorImpl>; 16]>>,
         mut per_match_stats: Option<&mut PerMatchStats<'rule, SelectorImpl>>,
@@ -670,6 +673,7 @@ impl SelectorMap<Rule> {
                 rules,
                 matching_context,
                 &mut stats,
+                timer,
                 false,
                 |rule| &rule.selector,
                 |rule| Some(&rule.hashes),
@@ -894,7 +898,7 @@ impl SelectorMap<UniversalTailRule> {
         E: SelectorMapElement + StyleSharingElement,
     {
         #[cfg(feature = "detailed_statistics")]
-        let start = Start::now();
+        let timer = &mut Start::now();
         let mut hits = 0;
         let mut stats = Statistics::default();
         #[cfg(feature = "detailed_statistics")]
@@ -927,7 +931,7 @@ impl SelectorMap<UniversalTailRule> {
         }
         #[cfg(feature = "detailed_statistics")]
         {
-            stats.times.querying_activation_selector_map = start.elapsed();
+            stats.times.querying_activation_selector_map = timer.lap();
         }
 
         #[cfg(feature = "detailed_statistics")]
@@ -937,6 +941,7 @@ impl SelectorMap<UniversalTailRule> {
                 &element,
                 matching_context,
                 &mut stats,
+                timer,
                 |entry| &entry.rule.selector,
                 |entry| Some(&entry.activation_hashes),
                 |entry| entry.activation_offset,
@@ -1001,7 +1006,7 @@ impl SelectorMap<UniversalBucketRule> {
         E: SelectorMapElement + StyleSharingElement,
     {
         #[cfg(feature = "detailed_statistics")]
-        let start = Start::now();
+        let timer = &mut Start::now();
         let mut hits = 0;
         let mut stats = Statistics::default();
         #[cfg(feature = "detailed_statistics")]
@@ -1040,12 +1045,13 @@ impl SelectorMap<UniversalBucketRule> {
 
         #[cfg(feature = "detailed_statistics")]
         {
-            stats.times.querying_activation_selector_map = start.elapsed();
+            stats.times.querying_activation_selector_map = timer.lap();
             matches_selector_at_offset_as_subject_batched(
                 candidates,
                 &element,
                 matching_context,
                 &mut stats,
+                timer,
                 |entry| &entry.rule.selector,
                 |entry| Some(&entry.activation_hashes),
                 |entry| entry.activation_offset,
