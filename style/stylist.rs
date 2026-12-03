@@ -70,9 +70,11 @@ use rustc_hash::FxHashMap;
 use selectors::attr::{CaseSensitivity, NamespaceConstraint};
 use selectors::bloom::BloomFilter;
 use selectors::matching::{
-    MatchingContext, MatchingMode, NeedsSelectorFlags, SelectorCaches, SelectorStats, Statistics,
+    MatchingContext, MatchingMode, NeedsSelectorFlags, SelectorCaches, Statistics,
     matches_selector, selector_may_match,
 };
+#[cfg(feature = "detailed_statistics")]
+use selectors::matching::SelectorStats;
 use selectors::matching::{MatchingForInvalidation, VisitedHandlingMode};
 use selectors::parser::{
     AncestorHashes, Combinator, Component, MatchesFeaturelessHost, Selector, SelectorIter,
@@ -1842,6 +1844,7 @@ impl Stylist {
                         &element,
                         &mut matching_context,
                         &mut Statistics::default(),
+                        #[cfg(feature = "detailed_statistics")]
                         None,
                     ));
                     true
@@ -3513,6 +3516,7 @@ impl CascadeData {
         element: E,
         context: &mut MatchingContext<E::Impl>,
         statistics: &mut Statistics,
+        #[cfg(feature = "detailed_statistics")]
         mut selector_stats: Option<&mut SelectorStats<'rule, SelectorImpl>>,
     ) -> ScopeProximity {
         context
@@ -3540,6 +3544,7 @@ impl CascadeData {
                     &element,
                     context,
                     statistics,
+                    #[cfg(feature = "detailed_statistics")]
                     selector_stats.as_deref_mut(),
                 )
             });

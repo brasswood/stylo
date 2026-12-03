@@ -93,13 +93,14 @@ bitflags! {
 }
 
 /// Statistics for one selector that made it through the bloom filter.
+#[cfg(feature = "detailed_statistics")]
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlowRejectStats {
     pub duration: Duration,
-    #[cfg(feature = "detailed_statistics")]
     pub not_matched_result_counts: NotMatchedResultCounts,
 }
 
+#[cfg(feature = "detailed_statistics")]
 pub type SelectorStats<'a, Impl> = Vec<(&'a Selector<Impl>, SlowRejectStats)>;
 
 /// A struct for returning statistics
@@ -228,6 +229,7 @@ where
             element,
             context,
             &mut statistics,
+            #[cfg(feature = "detailed_statistics")]
             None,
         );
         if matches {
@@ -386,6 +388,7 @@ pub fn matches_selector<'a, E>(
     element: &E,
     context: &mut MatchingContext<E::Impl>,
     statistics: &mut Statistics,
+    #[cfg(feature = "detailed_statistics")]
     selector_stats: Option<&mut SelectorStats<'a, E::Impl>>,
 ) -> bool
 where
@@ -398,6 +401,7 @@ where
         element,
         context,
         statistics,
+        #[cfg(feature = "detailed_statistics")]
         selector_stats,
     );
     if cfg!(debug_assertions) && result == KleeneValue::Unknown {
@@ -423,6 +427,7 @@ pub fn matches_selector_at_offset_as_subject<'a, E>(
     element: &E,
     context: &mut MatchingContext<E::Impl>,
     statistics: &mut Statistics,
+    #[cfg(feature = "detailed_statistics")]
     selector_stats: Option<&mut SelectorStats<'a, E::Impl>>,
 ) -> bool
 where
@@ -449,6 +454,7 @@ where
         duration,
         true,
         statistics,
+        #[cfg(feature = "detailed_statistics")]
         selector_stats,
         #[cfg(feature = "detailed_statistics")]
         not_matched_result_counts,
@@ -462,6 +468,7 @@ pub fn matches_rightmost_compound<'a, E>(
     element: &E,
     context: &mut MatchingContext<E::Impl>,
     statistics: &mut Statistics,
+    #[cfg(feature = "detailed_statistics")]
     selector_stats: Option<&mut SelectorStats<'a, E::Impl>>,
 ) -> bool
 where
@@ -489,6 +496,7 @@ where
         duration,
         false,
         statistics,
+        #[cfg(feature = "detailed_statistics")]
         selector_stats,
         #[cfg(feature = "detailed_statistics")]
         not_matched_result_counts,
@@ -505,6 +513,7 @@ pub fn matches_selector_kleene<'a, E>(
     element: &E,
     context: &mut MatchingContext<E::Impl>,
     statistics: &mut Statistics,
+    #[cfg(feature = "detailed_statistics")]
     selector_stats: Option<&mut SelectorStats<'a, E::Impl>>,
 ) -> KleeneValue
 where
@@ -538,6 +547,7 @@ where
         slow_match_duration,
         false,
         statistics,
+        #[cfg(feature = "detailed_statistics")]
         selector_stats,
         #[cfg(feature = "detailed_statistics")]
         not_matched_result_counts,
@@ -649,6 +659,7 @@ fn record_slow_match<'a, Impl: SelectorImpl>(
     duration: Duration,
     is_activation: bool,
     statistics: &mut Statistics,
+    #[cfg(feature = "detailed_statistics")]
     selector_stats: Option<&mut SelectorStats<'a, Impl>>,
     #[cfg(feature = "detailed_statistics")] not_matched_result_counts: NotMatchedResultCounts,
 ) {
@@ -663,8 +674,6 @@ fn record_slow_match<'a, Impl: SelectorImpl>(
         statistics.times.slow_accepting += duration;
     } else {
         statistics.times.slow_rejecting += duration;
-    }
-    if !accepted {
         if let Some(selector_stats) = selector_stats {
             selector_stats.push((
                 selector,

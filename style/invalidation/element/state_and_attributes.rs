@@ -114,6 +114,7 @@ where
                 element,
                 context,
                 &mut Statistics::default(),
+                #[cfg(feature = "detailed_statistics")]
                 None,
             );
 
@@ -132,6 +133,7 @@ where
                 wrapper,
                 context,
                 &mut Statistics::default(),
+                #[cfg(feature = "detailed_statistics")]
                 None,
             );
 

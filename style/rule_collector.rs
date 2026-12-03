@@ -227,6 +227,7 @@ where
             part_rules,
             &mut self.rules,
             None,
+            #[cfg(feature = "detailed_statistics")]
             None,
             &mut self.context,
             cascade_level,
@@ -249,6 +250,7 @@ where
             self.element,
             self.rule_hash_target,
             &mut self.rules,
+            #[cfg(feature = "detailed_statistics")]
             None,
             None,
             &mut self.context,

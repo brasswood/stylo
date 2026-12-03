@@ -255,6 +255,7 @@ impl<'a> ScopeTarget<'a> {
                         &element,
                         context,
                         &mut Statistics::default(),
+                        #[cfg(feature = "detailed_statistics")]
                         None,
                     ) {
                         return true;
@@ -356,6 +357,7 @@ where
                 &p,
                 context,
                 &mut Statistics::default(),
+                #[cfg(feature = "detailed_statistics")]
                 None,
             ) {
                 return true;

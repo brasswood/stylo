@@ -185,6 +185,7 @@ impl<'a, E: TElement> OptimizationContext<'a, E> {
             &sibling,
             &mut matching_context,
             &mut Statistics::default(),
+            #[cfg(feature = "detailed_statistics")]
             None,
         );
         if sibling_matches {
@@ -208,6 +209,7 @@ impl<'a, E: TElement> OptimizationContext<'a, E> {
                     &sibling,
                     &mut matching_context,
                     &mut Statistics::default(),
+                    #[cfg(feature = "detailed_statistics")]
                     None,
                 )
             });
@@ -242,6 +244,7 @@ impl<'a, E: TElement> OptimizationContext<'a, E> {
             &element,
             &mut matching_context,
             &mut Statistics::default(),
+            #[cfg(feature = "detailed_statistics")]
             None,
         )
     }
@@ -1123,6 +1126,7 @@ where
                     &element,
                     self.matching_context(),
                     &mut Statistics::default(),
+                    #[cfg(feature = "detailed_statistics")]
                     None,
                 ) {
                     continue;

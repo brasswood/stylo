@@ -22,7 +22,9 @@ use atomic_refcell::AtomicRef;
 use dom::ElementState;
 use precomputed_hash::PrecomputedHash;
 use selectors::{Element, OpaqueElement};
-use selectors::matching::{MatchingContext, SelectorStats, Statistics, matches_selector, matches_selector_at_offset_as_subject};
+use selectors::matching::{MatchingContext, Statistics, matches_selector, matches_selector_at_offset_as_subject};
+#[cfg(feature = "detailed_statistics")]
+use selectors::matching::SelectorStats;
 use selectors::parser::{Combinator, Component, Selector, SelectorIter};
 use smallvec::SmallVec;
 use std::collections::hash_map;
@@ -263,6 +265,7 @@ impl SelectorMap<Rule> {
         rule_hash_target: E,
         matching_rules_list: &mut ApplicableDeclarationList,
         matching_selectors: Option<&mut SmallVec<[&'selectormap Selector<SelectorImpl>; 16]>>,
+        #[cfg(feature = "detailed_statistics")]
         selector_stats: Option<&mut SelectorStats<'selectormap, SelectorImpl>>,
         matching_context: &mut MatchingContext<E::Impl>,
         cascade_level: CascadeLevel,
@@ -278,6 +281,7 @@ impl SelectorMap<Rule> {
             rule_hash_target,
             matching_rules_list,
             matching_selectors,
+            #[cfg(feature = "detailed_statistics")]
             selector_stats,
             matching_context,
             cascade_level,
@@ -300,6 +304,7 @@ impl SelectorMap<Rule> {
         rule_hash_target: E,
         matching_rules_list: &mut ApplicableDeclarationList,
         mut matching_selectors: Option<&mut SmallVec<[&'selectormap Selector<SelectorImpl> ; 16]>>,
+        #[cfg(feature = "detailed_statistics")]
         mut selector_stats: Option<&mut SelectorStats<'selectormap, SelectorImpl>>,
         matching_context: &mut MatchingContext<E::Impl>,
         cascade_level: CascadeLevel,
@@ -330,6 +335,7 @@ impl SelectorMap<Rule> {
                 &self.root,
                 matching_rules_list,
                 matching_selectors.as_deref_mut(),
+                #[cfg(feature = "detailed_statistics")]
                 selector_stats.as_deref_mut(),
                 matching_context,
                 cascade_level,
@@ -348,6 +354,7 @@ impl SelectorMap<Rule> {
                     rules,
                     matching_rules_list,
                     matching_selectors.as_deref_mut(),
+                    #[cfg(feature = "detailed_statistics")]
                     selector_stats.as_deref_mut(),
                     matching_context,
                     cascade_level,
@@ -367,6 +374,7 @@ impl SelectorMap<Rule> {
                 &self.common_pseudo_classes,
                 matching_rules_list,
                 matching_selectors.as_deref_mut(),
+                #[cfg(feature = "detailed_statistics")]
                 selector_stats.as_deref_mut(),
                 matching_context,
                 cascade_level,
@@ -385,6 +393,7 @@ impl SelectorMap<Rule> {
                     rules,
                     matching_rules_list,
                     matching_selectors.as_deref_mut(),
+                    #[cfg(feature = "detailed_statistics")]
                     selector_stats.as_deref_mut(),
                     matching_context,
                     cascade_level,
@@ -404,6 +413,7 @@ impl SelectorMap<Rule> {
                     rules,
                     matching_rules_list,
                     matching_selectors.as_deref_mut(),
+                    #[cfg(feature = "detailed_statistics")]
                     selector_stats.as_deref_mut(),
                     matching_context,
                     cascade_level,
@@ -422,6 +432,7 @@ impl SelectorMap<Rule> {
                 rules,
                 matching_rules_list,
                 matching_selectors.as_deref_mut(),
+                #[cfg(feature = "detailed_statistics")]
                 selector_stats.as_deref_mut(),
                 matching_context,
                 cascade_level,
@@ -442,6 +453,7 @@ impl SelectorMap<Rule> {
                 &self.rare_pseudo_classes,
                 matching_rules_list,
                 matching_selectors.as_deref_mut(),
+                #[cfg(feature = "detailed_statistics")]
                 selector_stats.as_deref_mut(),
                 matching_context,
                 cascade_level,
@@ -459,6 +471,7 @@ impl SelectorMap<Rule> {
                 rules,
                 matching_rules_list,
                 matching_selectors.as_deref_mut(),
+                #[cfg(feature = "detailed_statistics")]
                 selector_stats.as_deref_mut(),
                 matching_context,
                 cascade_level,
@@ -475,6 +488,7 @@ impl SelectorMap<Rule> {
             &self.other,
             matching_rules_list,
             matching_selectors.as_deref_mut(),
+            #[cfg(feature = "detailed_statistics")]
             selector_stats.as_deref_mut(),
             matching_context,
             cascade_level,
@@ -490,6 +504,7 @@ impl SelectorMap<Rule> {
                 &self.universal_tails,
                 matching_rules_list,
                 matching_selectors.as_deref_mut(),
+                #[cfg(feature = "detailed_statistics")]
                 selector_stats.as_deref_mut(),
                 matching_context,
                 cascade_level,
@@ -506,6 +521,7 @@ impl SelectorMap<Rule> {
                 &self.universal_buckets,
                 matching_rules_list,
                 matching_selectors.as_deref_mut(),
+                #[cfg(feature = "detailed_statistics")]
                 selector_stats.as_deref_mut(),
                 matching_context,
                 cascade_level,
@@ -532,6 +548,7 @@ impl SelectorMap<Rule> {
         rules: &'rule [Rule],
         matching_rules: &mut ApplicableDeclarationList,
         mut matching_selectors: Option<&mut SmallVec<[&'rule Selector<SelectorImpl>; 16]>>,
+        #[cfg(feature = "detailed_statistics")]
         mut selector_stats: Option<&mut SelectorStats<'rule, SelectorImpl>>,
         matching_context: &mut MatchingContext<E::Impl>,
         cascade_level: CascadeLevel,
@@ -565,6 +582,7 @@ impl SelectorMap<Rule> {
                     &element,
                     matching_context,
                     &mut acc_stats,
+                    #[cfg(feature = "detailed_statistics")]
                     selector_stats.as_deref_mut(),
                 );
                 if !matched {
@@ -577,6 +595,7 @@ impl SelectorMap<Rule> {
                     element,
                     matching_context,
                     &mut acc_stats,
+                    #[cfg(feature = "detailed_statistics")]
                     selector_stats.as_deref_mut(),
                 );
                 if result == ScopeProximity::infinity() {
@@ -633,6 +652,7 @@ impl SelectorMap<UniversalTailRule> {
         &'selectormap self,
         element: E,
         matching_selectors: &mut SmallVec<[&'selectormap Selector<SelectorImpl>; 16]>,
+        #[cfg(feature = "detailed_statistics")]
         mut selector_stats: Option<&mut SelectorStats<'selectormap, SelectorImpl>>,
         matching_context: &mut MatchingContext<E::Impl>,
     ) -> Statistics
@@ -655,6 +675,7 @@ impl SelectorMap<UniversalTailRule> {
                 &element,
                 matching_context,
                 &mut stats,
+                #[cfg(feature = "detailed_statistics")]
                 selector_stats.as_deref_mut(),
             );
             #[cfg(feature = "detailed_statistics")]
@@ -686,6 +707,7 @@ fn try_bless_universal_bucket_rule<'a, E>(
     seen: &mut SmallVec<[&'a UniversalBucketRule; 4]>,
     matching_context: &mut MatchingContext<E::Impl>,
     statistics: &mut Statistics,
+    #[cfg(feature = "detailed_statistics")]
     selector_stats: Option<&mut SelectorStats<'a, SelectorImpl>>,
 )
 where
@@ -711,6 +733,7 @@ where
         &element,
         matching_context,
         statistics,
+        #[cfg(feature = "detailed_statistics")]
         selector_stats,
     );
     if matched {
@@ -726,6 +749,7 @@ impl SelectorMap<UniversalBucketRule> {
         element: E,
         element_depth: usize,
         bless_list: &mut SmallVec<[(&'selectormap UniversalBucketRule, usize); 16]>,
+        #[cfg(feature = "detailed_statistics")]
         mut selector_stats: Option<&mut SelectorStats<'selectormap, SelectorImpl>>,
         matching_context: &mut MatchingContext<E::Impl>,
     ) -> Statistics
@@ -749,6 +773,7 @@ impl SelectorMap<UniversalBucketRule> {
                 &mut seen,
                 matching_context,
                 &mut stats,
+                #[cfg(feature = "detailed_statistics")]
                 selector_stats.as_deref_mut(),
             );
             #[cfg(feature = "detailed_statistics")]
