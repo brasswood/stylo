@@ -96,7 +96,7 @@ bitflags! {
 pub struct SlowMatchStats {
     pub accepted: bool,
     pub duration: Duration,
-    #[cfg(feature = "detailed_statistics")]
+    #[cfg(feature = "not_matched_result_counts")]
     pub not_matched_result_counts: NotMatchedResultCounts,
 }
 
@@ -562,7 +562,7 @@ where
     );
     #[cfg(feature = "detailed_statistics")]
     let duration = start.elapsed();
-    #[cfg(feature = "detailed_statistics")]
+    #[cfg(feature = "not_matched_result_counts")]
     let not_matched_result_counts = context.take_not_matched_result_counts();
     #[cfg(not(feature = "detailed_statistics"))]
     let duration = Duration::default();
@@ -574,7 +574,7 @@ where
         statistics,
         per_match_stats,
         true,
-        #[cfg(feature = "detailed_statistics")]
+        #[cfg(feature = "not_matched_result_counts")]
         not_matched_result_counts,
     );
     does_match.to_bool(true)
@@ -602,7 +602,7 @@ where
     );
     #[cfg(feature = "detailed_statistics")]
     let duration = start.elapsed();
-    #[cfg(feature = "detailed_statistics")]
+    #[cfg(feature = "not_matched_result_counts")]
     let not_matched_result_counts = context.take_not_matched_result_counts();
     #[cfg(not(feature = "detailed_statistics"))]
     let duration = Duration::default();
@@ -614,7 +614,7 @@ where
         statistics,
         per_match_stats,
         false,
-        #[cfg(feature = "detailed_statistics")]
+        #[cfg(feature = "not_matched_result_counts")]
         not_matched_result_counts,
     );
     result.to_bool(true)
@@ -651,7 +651,7 @@ where
     );
     #[cfg(feature = "detailed_statistics")]
     let slow_match_duration = start.elapsed();
-    #[cfg(feature = "detailed_statistics")]
+    #[cfg(feature = "not_matched_result_counts")]
     let not_matched_result_counts = context.take_not_matched_result_counts();
     #[cfg(not(feature = "detailed_statistics"))]
     let slow_match_duration = Duration::default();
@@ -663,7 +663,7 @@ where
         statistics,
         per_match_stats,
         false,
-        #[cfg(feature = "detailed_statistics")]
+        #[cfg(feature = "not_matched_result_counts")]
         not_matched_result_counts,
     );
     does_match
@@ -676,7 +676,7 @@ fn record_slow_match<'a, Impl: SelectorImpl>(
     statistics: &mut Statistics,
     per_match_stats: Option<&mut PerMatchStats<'a, Impl>>,
     is_activation: bool,
-    #[cfg(feature = "detailed_statistics")] not_matched_result_counts: NotMatchedResultCounts,
+    #[cfg(feature = "not_matched_result_counts")] not_matched_result_counts: NotMatchedResultCounts,
 ) {
     if is_activation {
         if accepted {
@@ -701,7 +701,7 @@ fn record_slow_match<'a, Impl: SelectorImpl>(
             SlowMatchStats {
                 accepted,
                 duration,
-                #[cfg(feature = "detailed_statistics")]
+                #[cfg(feature = "not_matched_result_counts")]
                 not_matched_result_counts,
             },
         ));
@@ -793,21 +793,21 @@ where
             "Returned unknown in non invalidation context?"
         );
         if !result.to_bool(true) {
-            #[cfg(feature = "detailed_statistics")]
+            #[cfg(feature = "not_matched_result_counts")]
             let _ = local_context.shared.take_not_matched_result_counts();
             return CompoundSelectorMatchingResult::NotMatched;
         }
     }
 
     if from_offset != selector.len() {
-        #[cfg(feature = "detailed_statistics")]
+        #[cfg(feature = "not_matched_result_counts")]
         let _ = local_context.shared.take_not_matched_result_counts();
         return CompoundSelectorMatchingResult::Matched {
             next_combinator_offset: from_offset,
         };
     }
 
-    #[cfg(feature = "detailed_statistics")]
+    #[cfg(feature = "not_matched_result_counts")]
     let _ = local_context.shared.take_not_matched_result_counts();
     CompoundSelectorMatchingResult::FullyMatched
 }
@@ -1245,7 +1245,7 @@ where
                 SelectorMatchingResult::NotMatchedAndRestartFromClosestLaterSibling
             },
         };
-        #[cfg(feature = "detailed_statistics")]
+        #[cfg(feature = "not_matched_result_counts")]
         context.note_not_matched_result(result);
         return result;
     };
@@ -1254,7 +1254,7 @@ where
     if context.featureless() && !is_pseudo_combinator {
         // A featureless element shouldn't match any further combinator.
         // TODO(emilio): Maybe we could avoid the compound matching more eagerly.
-        #[cfg(feature = "detailed_statistics")]
+        #[cfg(feature = "not_matched_result_counts")]
         context.note_not_matched_result(SelectorMatchingResult::NotMatchedGlobally);
         return SelectorMatchingResult::NotMatchedGlobally;
     }
@@ -1268,7 +1268,7 @@ where
     if matches_compound_selector == KleeneValue::False {
         // We don't short circuit unknown here, since the rest of the selector
         // to the left of this compound may still return false.
-        #[cfg(feature = "detailed_statistics")]
+        #[cfg(feature = "not_matched_result_counts")]
         context.note_not_matched_result(
             SelectorMatchingResult::NotMatchedAndRestartFromClosestLaterSibling,
         );
@@ -1306,7 +1306,7 @@ where
         } = next_element_for_combinator(&element, combinator, &context);
         element = match next_element {
             None => {
-                #[cfg(feature = "detailed_statistics")]
+                #[cfg(feature = "not_matched_result_counts")]
                 context.note_not_matched_result(candidate_not_found);
                 return candidate_not_found;
             },
@@ -1353,7 +1353,7 @@ where
             },
             Combinator::Child => {
                 // Upgrade the failure status to NotMatchedAndRestartFromClosestDescendant.
-                #[cfg(feature = "detailed_statistics")]
+                #[cfg(feature = "not_matched_result_counts")]
                 if result != SelectorMatchingResult::NotMatchedAndRestartFromClosestDescendant {
                     context.note_not_matched_result(
                         SelectorMatchingResult::NotMatchedAndRestartFromClosestDescendant,
@@ -1387,7 +1387,7 @@ where
         if featureless {
             // A featureless element didn't match the selector, we can stop matching now rather
             // than looking at following elements for our combinator.
-            #[cfg(feature = "detailed_statistics")]
+            #[cfg(feature = "not_matched_result_counts")]
             context.note_not_matched_result(candidate_not_found);
             return candidate_not_found;
         }

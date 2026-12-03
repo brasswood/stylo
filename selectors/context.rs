@@ -4,7 +4,7 @@
 
 use crate::attr::CaseSensitivity;
 use crate::bloom::BloomFilter;
-#[cfg(feature = "detailed_statistics")]
+#[cfg(feature = "not_matched_result_counts")]
 use crate::matching::SelectorMatchingResult;
 use crate::nth_index_cache::{NthIndexCache, NthIndexCacheInner};
 use crate::parser::{Selector, SelectorImpl};
@@ -142,7 +142,7 @@ pub struct SelectorCaches {
     pub relative_selector_filter_map: RelativeSelectorFilterMap,
 }
 
-#[cfg(feature = "detailed_statistics")]
+#[cfg(feature = "not_matched_result_counts")]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct NotMatchedResultCounts {
     pub classic_global_failures: usize,
@@ -150,7 +150,7 @@ pub struct NotMatchedResultCounts {
     pub classic_sibling_restarts: usize,
 }
 
-#[cfg(feature = "detailed_statistics")]
+#[cfg(feature = "not_matched_result_counts")]
 impl NotMatchedResultCounts {
     #[inline]
     fn record(&mut self, result: SelectorMatchingResult) {
@@ -231,7 +231,7 @@ where
 
     /// Caches to speed up expensive selector matches.
     pub selector_caches: &'a mut SelectorCaches,
-    #[cfg(feature = "detailed_statistics")]
+    #[cfg(feature = "not_matched_result_counts")]
     not_matched_result_counts: NotMatchedResultCounts,
 
     classes_and_ids_case_sensitivity: CaseSensitivity,
@@ -293,7 +293,7 @@ where
             extra_data: Default::default(),
             current_relative_selector_anchor: None,
             selector_caches,
-            #[cfg(feature = "detailed_statistics")]
+            #[cfg(feature = "not_matched_result_counts")]
             not_matched_result_counts: NotMatchedResultCounts::default(),
             _impl: ::std::marker::PhantomData,
         }
@@ -342,13 +342,13 @@ where
         self.needs_selector_flags == NeedsSelectorFlags::Yes
     }
 
-    #[cfg(feature = "detailed_statistics")]
+    #[cfg(feature = "not_matched_result_counts")]
     #[inline]
     pub fn note_not_matched_result(&mut self, result: SelectorMatchingResult) {
         self.not_matched_result_counts.record(result);
     }
 
-    #[cfg(feature = "detailed_statistics")]
+    #[cfg(feature = "not_matched_result_counts")]
     #[inline]
     pub fn take_not_matched_result_counts(&mut self) -> NotMatchedResultCounts {
         ::std::mem::take(&mut self.not_matched_result_counts)
