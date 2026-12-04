@@ -22,7 +22,7 @@ use atomic_refcell::AtomicRef;
 use dom::ElementState;
 use precomputed_hash::PrecomputedHash;
 use selectors::{Element, OpaqueElement};
-use selectors::matching::{MatchingContext, PreallocatedSelectorBuffers, Statistics, matches_selector, matches_selector_at_offset_as_subject};
+use selectors::matching::{MatchingContext, PreallocatedSelectorBuffers, Statistics, matches_selector, matches_selector_at_offset_as_subject, matches_selector_staged};
 #[cfg(feature = "detailed_statistics")]
 use selectors::matching::SelectorStats;
 use selectors::parser::{AncestorHashes, Combinator, Component, Selector, SelectorIter};
@@ -636,7 +636,7 @@ impl SelectorMap<Rule> {
         }
         let scope_proximity = { // if rule.scope_condition_id == ScopeConditionId::none() {
         /* let matched = */
-            matches_selector(
+            matches_selector_staged(
                 // &rule.selector,
                 selector_buffers,
                 0,

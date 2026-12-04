@@ -306,7 +306,7 @@ pub fn selector_may_match(hashes: &AncestorHashes, bf: &BloomFilter) -> bool {
 
 /// Checks a selector's ancestor hashes and records a fast reject.
 #[inline(always)]
-pub fn check_selector_bloom_filter<'selector, 'hashes, E>(
+pub fn check_selector_bloom_filter_staged<'selector, 'hashes, E>(
     // hashes: Option<&AncestorHashes>,
     selector_buffers: &mut PreallocatedSelectorBuffers<'selector, 'hashes, E::Impl>,
     bloom_filter: Option<&BloomFilter>,
@@ -333,6 +333,29 @@ where
             statistics.times.fast_rejecting += start.elapsed();
         }
     }
+}
+
+/// Checks a selector's ancestor hashes and records a fast reject.
+#[inline(always)]
+pub fn check_selector_bloom_filter(
+    hashes: Option<&AncestorHashes>,
+    bloom_filter: Option<&BloomFilter>,
+    statistics: &mut Statistics,
+) -> bool {
+    if let (Some(hashes), Some(bloom_filter)) = (hashes, bloom_filter) {
+        #[cfg(feature = "time_fast_rejecting")]
+        let start = Start::now();
+        let may_match = selector_may_match(hashes, bloom_filter);
+        #[cfg(feature = "time_fast_rejecting")]
+        {
+            statistics.times.fast_rejecting += start.elapsed();
+        }
+        if !may_match {
+            statistics.counts.fast_rejects += 1;
+            return false;
+        }
+    }
+    true
 }
 
 /// A result of selector matching, includes 3 failure types,
@@ -423,7 +446,7 @@ impl From<SelectorMatchingResult> for KleeneValue {
 /// (which the caller can store inline with the selector pointer).
 #[cfg_attr(not(feature = "debug_element"), inline(always))]
 
-pub fn matches_selector<'selector, 'hashes, E>(
+pub fn matches_selector_staged<'selector, 'hashes, E>(
     // selector: &'a Selector<E::Impl>,
     selector_buffers: &mut PreallocatedSelectorBuffers<'selector, 'hashes, E::Impl>,
     offset: usize,
@@ -437,7 +460,7 @@ pub fn matches_selector<'selector, 'hashes, E>(
 where
     E: Element,
 {
-    matches_selector_kleene(
+    matches_selector_kleene_staged(
         // selector,
         selector_buffers,
         offset,
@@ -447,6 +470,50 @@ where
         #[cfg(feature = "detailed_statistics")]
         selector_stats,
     );
+}
+
+/// Matches a selector, fast-rejecting against a bloom filter.
+///
+/// We accept an offset to allow consumers to represent and match against
+/// partial selectors (indexed from the right). We use this API design, rather
+/// than having the callers pass a SelectorIter, because creating a SelectorIter
+/// requires dereferencing the selector to get the length, which adds an
+/// unnecessary cache miss for cases when we can fast-reject with AncestorHashes
+/// (which the caller can store inline with the selector pointer).
+#[cfg_attr(not(feature = "debug_element"), inline(always))]
+
+pub fn matches_selector<'a, E>(
+    selector: &'a Selector<E::Impl>,
+    offset: usize,
+    hashes: Option<&AncestorHashes>,
+    element: &E,
+    context: &mut MatchingContext<E::Impl>,
+    statistics: &mut Statistics,
+    #[cfg(feature = "detailed_statistics")]
+    selector_stats: Option<&mut SelectorStats<'a, E::Impl>>,
+) -> bool
+where
+    E: Element,
+{
+    let result = matches_selector_kleene(
+        selector,
+        offset,
+        hashes,
+        element,
+        context,
+        statistics,
+        #[cfg(feature = "detailed_statistics")]
+        selector_stats,
+    );
+    if cfg!(debug_assertions) && result == KleeneValue::Unknown {
+        debug_assert!(
+            context
+                .matching_for_invalidation_comparison()
+                .unwrap_or(false),
+            "How did we return unknown?"
+        );
+    }
+    result.to_bool(true)
 }
 
 /// Matches a selector from an interior offset while treating that compound as
@@ -540,7 +607,7 @@ where
 
 /// Same as `matches_selector`, but returns the Kleene value as-is.
 #[cfg_attr(not(feature = "debug_element"), inline(always))]
-pub fn matches_selector_kleene<'selector, 'hashes, E>(
+pub fn matches_selector_kleene_staged<'selector, 'hashes, E>(
     // selector: &'a Selector<E::Impl>,
     selector_buffers: &mut PreallocatedSelectorBuffers<'selector, 'hashes, E::Impl>,
     offset: usize,
@@ -554,7 +621,7 @@ pub fn matches_selector_kleene<'selector, 'hashes, E>(
 where
     E: Element,
 {
-    check_selector_bloom_filter::<E>(selector_buffers, context.bloom_filter, statistics);
+    check_selector_bloom_filter_staged::<E>(selector_buffers, context.bloom_filter, statistics);
     for &selector in &*selector_buffers.matches_complex_selector_input {
         #[cfg(feature = "detailed_statistics")]
         let start = Start::now();
@@ -599,6 +666,57 @@ where
             selector_buffers.output.push(selector);
         }
     }
+}
+
+/// Same as `matches_selector`, but returns the Kleene value as-is.
+#[cfg_attr(not(feature = "debug_element"), inline(always))]
+pub fn matches_selector_kleene<'a, E>(
+    selector: &'a Selector<E::Impl>,
+    offset: usize,
+    hashes: Option<&AncestorHashes>,
+    element: &E,
+    context: &mut MatchingContext<E::Impl>,
+    statistics: &mut Statistics,
+    #[cfg(feature = "detailed_statistics")]
+    selector_stats: Option<&mut SelectorStats<'a, E::Impl>>,
+) -> KleeneValue
+where
+    E: Element,
+{
+    if !check_selector_bloom_filter(hashes, context.bloom_filter, statistics) {
+        return KleeneValue::False;
+    }
+    #[cfg(feature = "detailed_statistics")]
+    let start = Start::now();
+    let does_match = matches_complex_selector(
+        selector.iter_from(offset),
+        element,
+        context,
+        if selector.is_rightmost(offset) {
+            SubjectOrPseudoElement::Yes
+        } else {
+            SubjectOrPseudoElement::No
+        },
+    );
+    #[cfg(feature = "detailed_statistics")]
+    let not_matched_result_counts = context.take_not_matched_result_counts();
+    #[cfg(feature = "detailed_statistics")]
+    let slow_match_duration = start.elapsed();
+    let is_slow_accept = does_match.to_bool(true);
+    record_slow_match(
+        #[cfg(feature = "detailed_statistics")]
+        selector,
+        is_slow_accept,
+        #[cfg(feature = "detailed_statistics")]
+        slow_match_duration,
+        false,
+        statistics,
+        #[cfg(feature = "detailed_statistics")]
+        selector_stats,
+        #[cfg(feature = "detailed_statistics")]
+        not_matched_result_counts,
+    );
+    does_match
 }
 
 /// Whether a compound selector matched, and whether it was the rightmost
