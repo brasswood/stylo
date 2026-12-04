@@ -625,7 +625,8 @@ impl SelectorMap<Rule> {
 
         #[cfg(debug_assertions)]
         let rule_iter = buckets.iter().map(|bucket| bucket.iter()).flatten();
-        debug_assert!(
+        #[cfg(debug_assertions)]
+        assert!(
             rule_iter.clone().all(|rule| rule.scope_condition_id == ScopeConditionId::none()),
             "all rules need to have ScopeConditionId::none() for simple staging"
         );
@@ -670,7 +671,8 @@ impl SelectorMap<Rule> {
         */
 
 
-        debug_assert!(rule_iter.clone().all(|rule| rule.container_condition_id == ContainerConditionId::none()), "simple staging");
+        #[cfg(debug_assertions)]
+        assert!(rule_iter.clone().all(|rule| rule.container_condition_id == ContainerConditionId::none()), "simple staging");
         /*
         // TODO: figure out what stats to push for these if statements below the above one.
         if rule.container_condition_id != ContainerConditionId::none() {
@@ -685,7 +687,8 @@ impl SelectorMap<Rule> {
         }
         */
 
-        debug_assert!(!rule_iter.clone().any(|rule| rule.is_starting_style), "simple staging");
+        #[cfg(debug_assertions)]
+        assert!(!rule_iter.clone().any(|rule| rule.is_starting_style), "simple staging");
         /*
         if rule.is_starting_style {
             // Set this flag if there are any rules inside @starting-style. This flag is for
