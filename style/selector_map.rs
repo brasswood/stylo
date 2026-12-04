@@ -869,11 +869,11 @@ impl SelectorMap<UniversalBucketSelector> {
     where
         E: SelectorMapElement + StyleSharingElement,
     {
-        #[cfg(feature = "detailed_statistics")]
-        let start = Start::now();
         let mut hits = 0;
         let mut stats = Statistics::default();
         let mut seen: SmallVec<[&UniversalBucketSelector; 4]> = SmallVec::new();
+        #[cfg(feature = "detailed_statistics")]
+        let start = Start::now();
         self.lookup(element, matching_context.quirks_mode(), None, |entry| {
             hits += 1;
             selector_buffers.matches_complex_selector_input.push(entry);
