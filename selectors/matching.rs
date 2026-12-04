@@ -636,9 +636,9 @@ where
             },
         );
         #[cfg(feature = "detailed_statistics")]
-        let not_matched_result_counts = context.take_not_matched_result_counts();
-        #[cfg(feature = "detailed_statistics")]
         let slow_match_duration = start.elapsed();
+        #[cfg(feature = "detailed_statistics")]
+        let not_matched_result_counts = context.take_not_matched_result_counts();
         let is_slow_accept = does_match.to_bool(true);
         record_slow_match(
             #[cfg(feature = "detailed_statistics")]
@@ -699,9 +699,9 @@ where
         },
     );
     #[cfg(feature = "detailed_statistics")]
-    let not_matched_result_counts = context.take_not_matched_result_counts();
-    #[cfg(feature = "detailed_statistics")]
     let slow_match_duration = start.elapsed();
+    #[cfg(feature = "detailed_statistics")]
+    let not_matched_result_counts = context.take_not_matched_result_counts();
     let is_slow_accept = does_match.to_bool(true);
     record_slow_match(
         #[cfg(feature = "detailed_statistics")]
