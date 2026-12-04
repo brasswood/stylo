@@ -191,15 +191,11 @@ pub struct TimingStats {
     #[cfg(feature = "time_fast_rejecting")]
     /// Time spent fast rejecting a selector
     pub fast_rejecting: Duration,
+    /// Time spent slow-matching, that is either slow-accepting or slow-rejecting, but
+    /// we don't distinguish. This would allow us to time slow-matching in a batch instead
+    /// of timing every individual slow match.
     #[cfg(feature = "detailed_statistics")]
-    /// Time spent slow rejecting a selector after all of the following happen:
-    /// - Style sharing fails
-    /// - Selector appears in the selector map
-    /// - Bloom filter does not fast reject
-    pub slow_rejecting: Duration,
-    #[cfg(feature = "detailed_statistics")]
-    /// Time spent slow accepting
-    pub slow_accepting: Duration,
+    pub slow_matching: Duration,
     #[cfg(feature = "detailed_statistics")]
     /// Time spent inserting elements into the style sharing cache
     pub inserting_into_sharing_cache: Duration,
@@ -535,7 +531,7 @@ where
     E: Element,
 {
     #[cfg(feature = "detailed_statistics")]
-    let start = Start::now();
+    let start = selector_stats.is_some().then(|| Start::now());
     let does_match = matches_complex_selector(
         selector.iter_from(offset),
         element,
@@ -543,7 +539,7 @@ where
         SubjectOrPseudoElement::Yes,
     );
     #[cfg(feature = "detailed_statistics")]
-    let duration = start.elapsed();
+    let duration = start.map(|start| start.elapsed());
     #[cfg(feature = "detailed_statistics")]
     let not_matched_result_counts = context.take_not_matched_result_counts();
     let matched = does_match.to_bool(true);
@@ -551,12 +547,10 @@ where
         #[cfg(feature = "detailed_statistics")]
         selector,
         matched,
-        #[cfg(feature = "detailed_statistics")]
-        duration,
         true,
         statistics,
         #[cfg(feature = "detailed_statistics")]
-        selector_stats,
+        selector_stats.zip(duration),
         #[cfg(feature = "detailed_statistics")]
         not_matched_result_counts,
     );
@@ -576,7 +570,7 @@ where
     E: Element,
 {
     #[cfg(feature = "detailed_statistics")]
-    let start = Start::now();
+    let start = selector_stats.is_some().then(|| Start::now());
     let mut selector_iter = selector.iter();
     let result = matches_compound_selector(
         &mut selector_iter,
@@ -585,7 +579,7 @@ where
         SubjectOrPseudoElement::Yes,
     );
     #[cfg(feature = "detailed_statistics")]
-    let duration = start.elapsed();
+    let duration = start.map(|start| start.elapsed());
     #[cfg(feature = "detailed_statistics")]
     let not_matched_result_counts = context.take_not_matched_result_counts();
     let matched = result.to_bool(true);
@@ -593,12 +587,10 @@ where
         #[cfg(feature = "detailed_statistics")]
         selector,
         matched,
-        #[cfg(feature = "detailed_statistics")]
-        duration,
         false,
         statistics,
         #[cfg(feature = "detailed_statistics")]
-        selector_stats,
+        selector_stats.zip(duration),
         #[cfg(feature = "detailed_statistics")]
         not_matched_result_counts,
     );
@@ -622,9 +614,11 @@ where
     E: Element,
 {
     check_selector_bloom_filter_staged::<E>(selector_buffers, context.bloom_filter, statistics);
+    #[cfg(feature = "detailed_statistics")]
+    let start = Start::now();
     for &selector in &*selector_buffers.matches_complex_selector_input {
         #[cfg(feature = "detailed_statistics")]
-        let start = Start::now();
+        let start = selector_stats.is_some().then(|| Start::now());
         let does_match = matches_complex_selector(
             selector.iter_from(offset),
             element,
@@ -636,7 +630,7 @@ where
             },
         );
         #[cfg(feature = "detailed_statistics")]
-        let slow_match_duration = start.elapsed();
+        let slow_match_duration = start.map(|start| start.elapsed());
         #[cfg(feature = "detailed_statistics")]
         let not_matched_result_counts = context.take_not_matched_result_counts();
         let is_slow_accept = does_match.to_bool(true);
@@ -644,12 +638,10 @@ where
             #[cfg(feature = "detailed_statistics")]
             selector,
             is_slow_accept,
-            #[cfg(feature = "detailed_statistics")]
-            slow_match_duration,
             false,
             statistics,
             #[cfg(feature = "detailed_statistics")]
-            selector_stats.as_deref_mut(),
+            selector_stats.as_deref_mut().zip(slow_match_duration),
             #[cfg(feature = "detailed_statistics")]
             not_matched_result_counts,
         );
@@ -665,6 +657,10 @@ where
         if does_match.to_bool(true) {
             selector_buffers.output.push(selector);
         }
+    }
+    #[cfg(feature = "detailed_statistics")]
+    {
+        statistics.times.slow_matching += start.elapsed();
     }
 }
 
@@ -687,7 +683,7 @@ where
         return KleeneValue::False;
     }
     #[cfg(feature = "detailed_statistics")]
-    let start = Start::now();
+    let start = selector_stats.is_some().then(|| Start::now());
     let does_match = matches_complex_selector(
         selector.iter_from(offset),
         element,
@@ -699,7 +695,7 @@ where
         },
     );
     #[cfg(feature = "detailed_statistics")]
-    let slow_match_duration = start.elapsed();
+    let slow_match_duration = start.map(|start| start.elapsed());
     #[cfg(feature = "detailed_statistics")]
     let not_matched_result_counts = context.take_not_matched_result_counts();
     let is_slow_accept = does_match.to_bool(true);
@@ -707,12 +703,10 @@ where
         #[cfg(feature = "detailed_statistics")]
         selector,
         is_slow_accept,
-        #[cfg(feature = "detailed_statistics")]
-        slow_match_duration,
         false,
         statistics,
         #[cfg(feature = "detailed_statistics")]
-        selector_stats,
+        selector_stats.zip(slow_match_duration),
         #[cfg(feature = "detailed_statistics")]
         not_matched_result_counts,
     );
@@ -822,12 +816,10 @@ fn record_slow_match<#[cfg(feature = "detailed_statistics")] 'a, #[cfg(feature =
     #[cfg(feature = "detailed_statistics")]
     selector: &'a Selector<Impl>,
     accepted: bool,
-    #[cfg(feature = "detailed_statistics")]
-    duration: Duration,
     is_activation: bool,
     statistics: &mut Statistics,
     #[cfg(feature = "detailed_statistics")]
-    selector_stats: Option<&mut SelectorStats<'a, Impl>>,
+    selector_stats: Option<(&mut SelectorStats<'a, Impl>, Duration)>,
     #[cfg(feature = "detailed_statistics")] not_matched_result_counts: NotMatchedResultCounts,
 ) {
     match (is_activation, accepted) {
@@ -837,11 +829,8 @@ fn record_slow_match<#[cfg(feature = "detailed_statistics")] 'a, #[cfg(feature =
         (false, false) => statistics.counts.slow_rejects += 1,
     }
     #[cfg(feature = "detailed_statistics")]
-    if accepted {
-        statistics.times.slow_accepting += duration;
-    } else {
-        statistics.times.slow_rejecting += duration;
-        if let Some(selector_stats) = selector_stats {
+    if let Some((selector_stats, duration)) = selector_stats {
+        if !accepted{
             selector_stats.push((
                 selector,
                 SlowRejectStats {

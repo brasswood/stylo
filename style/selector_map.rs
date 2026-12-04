@@ -814,43 +814,54 @@ impl SelectorMapEntry for UniversalBucketSelector {
 // Analogous to SelectorMap::get_matching_selectors because it's called inside get_matching_universal_tails
 // But not analogous to it because it runs for one rule whereas get_matching_selectors runs for a list of rules.
 fn try_bless_universal_bucket_selector<'a, E>(
-    selector: &'a UniversalBucketSelector,
+    dup_check_buffer: &mut Vec<&'a UniversalBucketSelector>,
+    selector_buffers: &mut PreallocatedSelectorBuffers<'a, 'a, UniversalBucketSelector>,
     element: E,
     element_depth: usize,
     bless_list: &mut SmallVec<[(&'a UniversalBucketSelector, usize); 16]>,
-    seen: &mut SmallVec<[&'a UniversalBucketSelector; 4]>,
     matching_context: &mut MatchingContext<E::Impl>,
     statistics: &mut Statistics,
     #[cfg(feature = "detailed_statistics")]
-    selector_stats: Option<&mut SelectorStats<'a, SelectorImpl>>,
+    mut selector_stats: Option<&mut SelectorStats<'a, SelectorImpl>>,
 )
 where
     E: SelectorMapElement + StyleSharingElement,
 {
-    let is_active = bless_list.iter().any(|(active, last_depth)| {
-        active.matches_descendants
-            && *last_depth >= element_depth
-            && active.selector == selector.selector
-    });
-    let already_seen = seen.iter().any(|candidate| {
-            candidate.selector == selector.selector
-    });
-    if is_active || already_seen {
-        return;
+    let seen = &mut selector_buffers.matches_complex_selector_input;
+    for selector in dup_check_buffer {
+        let is_active = bless_list.iter().any(|(active, last_depth)| {
+            active.matches_descendants
+                && *last_depth >= element_depth
+                && active.selector == selector.selector
+        });
+        let already_seen = seen.iter().any(|candidate| {
+                candidate.selector == selector.selector
+        });
+        if is_active || already_seen {
+            continue;
+        }
+        seen.push(selector);
     }
-    seen.push(selector);
-    let matched = matches_selector_at_offset_as_subject(
-        &selector.selector,
-        selector.activation_offset,
-        &element,
-        matching_context,
-        statistics,
-        #[cfg(feature = "detailed_statistics")]
-        selector_stats,
-    );
-    if matched {
-        let last_depth = if selector.matches_descendants { usize::MAX } else { element_depth + 1 };
-        bless_list.push((selector, last_depth));
+    #[cfg(feature = "detailed_statistics")]
+    let start = Start::now();
+    for selector in seen {
+        let matched = matches_selector_at_offset_as_subject(
+            &selector.selector,
+            selector.activation_offset,
+            &element,
+            matching_context,
+            statistics,
+            #[cfg(feature = "detailed_statistics")]
+            selector_stats.as_deref_mut(),
+        );
+        if matched {
+            let last_depth = if selector.matches_descendants { usize::MAX } else { element_depth + 1 };
+            bless_list.push((selector, last_depth));
+        }
+    }
+    #[cfg(feature = "detailed_statistics")]
+    {
+        statistics.times.slow_matching += start.elapsed();
     }
 }
 
@@ -861,6 +872,7 @@ impl SelectorMap<UniversalBucketSelector> {
         element: E,
         element_depth: usize,
         selector_buffers: &mut PreallocatedSelectorBuffers<'selectormap, 'selectormap, UniversalBucketSelector>,
+        dup_check_buffer: &mut Vec<&'selectormap UniversalBucketSelector>,
         bless_list: &mut SmallVec<[(&'selectormap UniversalBucketSelector, usize); 16]>,
         #[cfg(feature = "detailed_statistics")]
         mut selector_stats: Option<&mut SelectorStats<'selectormap, SelectorImpl>>,
@@ -871,32 +883,28 @@ impl SelectorMap<UniversalBucketSelector> {
     {
         let mut hits = 0;
         let mut stats = Statistics::default();
-        let mut seen: SmallVec<[&UniversalBucketSelector; 4]> = SmallVec::new();
         #[cfg(feature = "detailed_statistics")]
         let start = Start::now();
         self.lookup(element, matching_context.quirks_mode(), None, |entry| {
             hits += 1;
-            selector_buffers.matches_complex_selector_input.push(entry);
+            dup_check_buffer.push(entry);
             true
         });
         #[cfg(feature = "detailed_statistics")]
         {
             stats.times.querying_selector_map = start.elapsed();
         }
-        for selector in &selector_buffers.matches_complex_selector_input {
-            try_bless_universal_bucket_selector(
-                selector,
-                element,
-                element_depth,
-                bless_list,
-                &mut seen,
-                matching_context,
-                &mut stats,
-                #[cfg(feature = "detailed_statistics")]
-                selector_stats.as_deref_mut(),
-            );
-
-        }
+        try_bless_universal_bucket_selector(
+            dup_check_buffer,
+            selector_buffers,
+            element,
+            element_depth,
+            bless_list,
+            matching_context,
+            &mut stats,
+            #[cfg(feature = "detailed_statistics")]
+            selector_stats.as_deref_mut(),
+        );
         stats.counts.tail_selector_map_hits = hits;
         stats
     }
