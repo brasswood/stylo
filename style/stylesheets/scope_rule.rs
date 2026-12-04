@@ -242,6 +242,8 @@ impl<'a> ScopeTarget<'a> {
         scope_subject_map: &ScopeSubjectMap,
         context: &mut MatchingContext<E::Impl>,
     ) -> bool {
+        unimplemented!("removed for staging")
+        /*
         match self {
             Self::Selector(list) => context.nest_for_scope_condition(scope, |context| {
                 if scope_subject_map.early_reject(element, context.quirks_mode()) {
@@ -265,6 +267,7 @@ impl<'a> ScopeTarget<'a> {
             }),
             Self::Implicit(t) => t.check(element),
         }
+        */
     }
 }
 
@@ -347,6 +350,8 @@ pub fn element_is_outside_of_scope<E>(
 where
     E: SelectorMapElement,
 {
+    unimplemented!("removed for staging")
+    /*
     let mut parent = Some(element);
     context.nest_for_scope_condition(Some(root), |context| {
         while let Some(p) = parent {
@@ -376,6 +381,7 @@ where
         }
         return false;
     })
+    */
 }
 
 /// A map containing simple selectors in subjects of scope selectors.

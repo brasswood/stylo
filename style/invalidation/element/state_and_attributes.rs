@@ -105,6 +105,8 @@ where
     E: TElement,
     W: selectors::Element<Impl = E::Impl>,
 {
+    unimplemented!("removed for staging")
+    /*
     context.for_invalidation_comparison(|context| {
         context.nest_for_scope_condition(scope, |context| {
             let matches_now = matches_selector_kleene(
@@ -140,6 +142,7 @@ where
             matched_then != matches_now || matches_now == KleeneValue::Unknown
         })
     })
+    */
 }
 
 /// Whether we should process the descendants of a given element for style

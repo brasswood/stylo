@@ -97,6 +97,8 @@ impl<'a, E: TElement> OptimizationContext<'a, E> {
         dependency: &Dependency,
         leftmost_collapse_offset: usize,
     ) -> bool {
+        unimplemented!("removed for staging")
+        /*
         if is_subtree {
             // Subtree elements don't have unaffected sibling to look at.
             return false;
@@ -247,6 +249,7 @@ impl<'a, E: TElement> OptimizationContext<'a, E> {
             #[cfg(feature = "detailed_statistics")]
             None,
         )
+    */
     }
 }
 
@@ -1091,6 +1094,8 @@ where
         descendant_invalidations: &mut DescendantInvalidationLists<'b>,
         sibling_invalidations: &mut InvalidationVector<'b>,
     ) -> bool {
+        unimplemented!("removed for staging")
+        /*
         debug_assert_eq!(element, self.element);
         debug_assert!(
             self.matching_context.matching_for_invalidation(),
@@ -1184,6 +1189,7 @@ where
             self.data.hint.insert(RestyleHint::RESTYLE_SELF);
         }
         invalidated_self
+        */
     }
 
     fn should_process_descendants(&mut self, element: E) -> bool {

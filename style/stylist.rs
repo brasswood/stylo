@@ -1785,6 +1785,8 @@ impl Stylist {
     where
         E: StyleSharingElement,
     {
+        unimplemented!("removed for staging")
+        /*
         // NB: `MatchingMode` doesn't really matter, given we don't share style
         // between pseudos.
         let mut matching_context = MatchingContext::new(
@@ -1853,6 +1855,7 @@ impl Stylist {
         }
 
         result
+        */
     }
 
     /// Computes currently active scopes for the given element for revalidation purposes.
@@ -3519,6 +3522,8 @@ impl CascadeData {
         #[cfg(feature = "detailed_statistics")]
         mut selector_stats: Option<&mut SelectorStats<'rule, SelectorImpl>>,
     ) -> ScopeProximity {
+        unimplemented!("removed for staging")
+        /*
         context
             .extra_data
             .cascade_input_flags
@@ -3553,6 +3558,7 @@ impl CascadeData {
             }
         }
         ScopeProximity::infinity()
+        */
     }
 
     fn did_finish_rebuild(&mut self) {

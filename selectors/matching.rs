@@ -92,6 +92,37 @@ bitflags! {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PreallocatedSelectorBuffers<'selector, 'hashes, Impl: SelectorImpl> {
+    pub bloom_filter_input: Vec<(&'selector Selector<Impl>, Option<&'hashes AncestorHashes>)>, // putting the option in the list, yes. We branched on every Option<AncestorHashes> without staging so it makes sense to branch on it with staging, right?
+    pub matches_complex_selector_input: Vec<&'selector Selector<Impl>>,
+    pub output: Vec<&'selector Selector<Impl>>, // TODO: do we want to just leave output as like a SmallVec 16
+    capacity: usize,
+}
+
+impl<'selector, Impl: SelectorImpl> PreallocatedSelectorBuffers<'selector, '_, Impl> {
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self {
+            bloom_filter_input: Vec::with_capacity(capacity),
+            matches_complex_selector_input: Vec::with_capacity(capacity),
+            output: Vec::with_capacity(capacity),
+            capacity
+        }
+    }
+
+    pub fn take(&mut self) -> Vec<&'selector Selector<Impl>> {
+        self.bloom_filter_input.clear();
+        self.matches_complex_selector_input.clear();
+        std::mem::replace(&mut self.output, Vec::with_capacity(self.capacity))
+    }
+
+    pub fn clear(&mut self) {
+        self.bloom_filter_input.clear();
+        self.matches_complex_selector_input.clear();
+        self.output.clear();
+    }
+}
+
 /// Statistics for one selector that made it through the bloom filter.
 #[cfg(feature = "detailed_statistics")]
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
@@ -218,6 +249,8 @@ pub fn matches_selector_list<E>(
 where
     E: Element,
 {
+    unimplemented!("removed for staging")
+    /*
     // This is pretty much any(..) but manually inlined because the compiler
     // refuses to do so from querySelector / querySelectorAll.
     let mut statistics = Statistics::default();
@@ -238,6 +271,7 @@ where
     }
 
     false
+    */
 }
 
 /// Given the ancestor hashes from a selector, see if the current element,
@@ -272,25 +306,33 @@ pub fn selector_may_match(hashes: &AncestorHashes, bf: &BloomFilter) -> bool {
 
 /// Checks a selector's ancestor hashes and records a fast reject.
 #[inline(always)]
-pub fn check_selector_bloom_filter(
-    hashes: Option<&AncestorHashes>,
+pub fn check_selector_bloom_filter<'selector, 'hashes, E>(
+    // hashes: Option<&AncestorHashes>,
+    selector_buffers: &mut PreallocatedSelectorBuffers<'selector, 'hashes, E::Impl>,
     bloom_filter: Option<&BloomFilter>,
     statistics: &mut Statistics,
-) -> bool {
-    if let (Some(hashes), Some(bloom_filter)) = (hashes, bloom_filter) {
+)
+where
+    E: Element
+{
+    if let Some(bloom_filter) = bloom_filter {
         #[cfg(feature = "time_fast_rejecting")]
         let start = Start::now();
-        let may_match = selector_may_match(hashes, bloom_filter);
+        for (selector, hashes) in &selector_buffers.bloom_filter_input { // is taking a reference here better than draining the vector?
+            if let Some(hashes) = hashes {
+                let may_match = selector_may_match(hashes, bloom_filter);
+                if !may_match {
+                    statistics.counts.fast_rejects += 1;
+                    continue;
+                }
+            }
+            selector_buffers.matches_complex_selector_input.push(selector);
+        }
         #[cfg(feature = "time_fast_rejecting")]
         {
             statistics.times.fast_rejecting += start.elapsed();
         }
-        if !may_match {
-            statistics.counts.fast_rejects += 1;
-            return false;
-        }
     }
-    true
 }
 
 /// A result of selector matching, includes 3 failure types,
@@ -381,38 +423,30 @@ impl From<SelectorMatchingResult> for KleeneValue {
 /// (which the caller can store inline with the selector pointer).
 #[cfg_attr(not(feature = "debug_element"), inline(always))]
 
-pub fn matches_selector<'a, E>(
-    selector: &'a Selector<E::Impl>,
+pub fn matches_selector<'selector, 'hashes, E>(
+    // selector: &'a Selector<E::Impl>,
+    selector_buffers: &mut PreallocatedSelectorBuffers<'selector, 'hashes, E::Impl>,
     offset: usize,
-    hashes: Option<&AncestorHashes>,
+    // hashes: Option<&AncestorHashes>,
     element: &E,
     context: &mut MatchingContext<E::Impl>,
     statistics: &mut Statistics,
     #[cfg(feature = "detailed_statistics")]
-    selector_stats: Option<&mut SelectorStats<'a, E::Impl>>,
-) -> bool
+    selector_stats: Option<&mut SelectorStats<'selector, E::Impl>>,
+)
 where
     E: Element,
 {
-    let result = matches_selector_kleene(
-        selector,
+    matches_selector_kleene(
+        // selector,
+        selector_buffers,
         offset,
-        hashes,
         element,
         context,
         statistics,
         #[cfg(feature = "detailed_statistics")]
         selector_stats,
     );
-    if cfg!(debug_assertions) && result == KleeneValue::Unknown {
-        debug_assert!(
-            context
-                .matching_for_invalidation_comparison()
-                .unwrap_or(false),
-            "How did we return unknown?"
-        );
-    }
-    result.to_bool(true)
 }
 
 /// Matches a selector from an interior offset while treating that compound as
@@ -506,53 +540,65 @@ where
 
 /// Same as `matches_selector`, but returns the Kleene value as-is.
 #[cfg_attr(not(feature = "debug_element"), inline(always))]
-pub fn matches_selector_kleene<'a, E>(
-    selector: &'a Selector<E::Impl>,
+pub fn matches_selector_kleene<'selector, 'hashes, E>(
+    // selector: &'a Selector<E::Impl>,
+    selector_buffers: &mut PreallocatedSelectorBuffers<'selector, 'hashes, E::Impl>,
     offset: usize,
-    hashes: Option<&AncestorHashes>,
+    // hashes: Option<&AncestorHashes>,
     element: &E,
     context: &mut MatchingContext<E::Impl>,
     statistics: &mut Statistics,
     #[cfg(feature = "detailed_statistics")]
-    selector_stats: Option<&mut SelectorStats<'a, E::Impl>>,
-) -> KleeneValue
+    mut selector_stats: Option<&mut SelectorStats<'selector, E::Impl>>,
+)
 where
     E: Element,
 {
-    if !check_selector_bloom_filter(hashes, context.bloom_filter, statistics) {
-        return KleeneValue::False;
+    check_selector_bloom_filter::<E>(selector_buffers, context.bloom_filter, statistics);
+    for &selector in &*selector_buffers.matches_complex_selector_input {
+        #[cfg(feature = "detailed_statistics")]
+        let start = Start::now();
+        let does_match = matches_complex_selector(
+            selector.iter_from(offset),
+            element,
+            context,
+            if selector.is_rightmost(offset) {
+                SubjectOrPseudoElement::Yes
+            } else {
+                SubjectOrPseudoElement::No
+            },
+        );
+        #[cfg(feature = "detailed_statistics")]
+        let not_matched_result_counts = context.take_not_matched_result_counts();
+        #[cfg(feature = "detailed_statistics")]
+        let slow_match_duration = start.elapsed();
+        let is_slow_accept = does_match.to_bool(true);
+        record_slow_match(
+            #[cfg(feature = "detailed_statistics")]
+            selector,
+            is_slow_accept,
+            #[cfg(feature = "detailed_statistics")]
+            slow_match_duration,
+            false,
+            statistics,
+            #[cfg(feature = "detailed_statistics")]
+            selector_stats.as_deref_mut(),
+            #[cfg(feature = "detailed_statistics")]
+            not_matched_result_counts,
+        );
+        // ripped out of matches_selector
+        if cfg!(debug_assertions) && does_match == KleeneValue::Unknown {
+            debug_assert!(
+                context
+                    .matching_for_invalidation_comparison()
+                    .unwrap_or(false),
+                "How did we return unknown?"
+            );
+        }
+        if does_match.to_bool(true) {
+            selector_buffers.output.push(selector);
+        }
     }
-    #[cfg(feature = "detailed_statistics")]
-    let start = Start::now();
-    let does_match = matches_complex_selector(
-        selector.iter_from(offset),
-        element,
-        context,
-        if selector.is_rightmost(offset) {
-            SubjectOrPseudoElement::Yes
-        } else {
-            SubjectOrPseudoElement::No
-        },
-    );
-    #[cfg(feature = "detailed_statistics")]
-    let not_matched_result_counts = context.take_not_matched_result_counts();
-    #[cfg(feature = "detailed_statistics")]
-    let slow_match_duration = start.elapsed();
-    let is_slow_accept = does_match.to_bool(true);
-    record_slow_match(
-        #[cfg(feature = "detailed_statistics")]
-        selector,
-        is_slow_accept,
-        #[cfg(feature = "detailed_statistics")]
-        slow_match_duration,
-        false,
-        statistics,
-        #[cfg(feature = "detailed_statistics")]
-        selector_stats,
-        #[cfg(feature = "detailed_statistics")]
-        not_matched_result_counts,
-    );
-    does_match
 }
 
 /// Whether a compound selector matched, and whether it was the rightmost

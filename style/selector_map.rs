@@ -22,10 +22,10 @@ use atomic_refcell::AtomicRef;
 use dom::ElementState;
 use precomputed_hash::PrecomputedHash;
 use selectors::{Element, OpaqueElement};
-use selectors::matching::{MatchingContext, Statistics, matches_selector, matches_selector_at_offset_as_subject};
+use selectors::matching::{MatchingContext, PreallocatedSelectorBuffers, Statistics, matches_selector, matches_selector_at_offset_as_subject};
 #[cfg(feature = "detailed_statistics")]
 use selectors::matching::SelectorStats;
-use selectors::parser::{Combinator, Component, Selector, SelectorIter};
+use selectors::parser::{AncestorHashes, Combinator, Component, Selector, SelectorIter};
 use smallvec::SmallVec;
 use std::collections::hash_map;
 use std::collections::{HashMap, HashSet};
@@ -276,6 +276,8 @@ impl SelectorMap<Rule> {
     where
         E: SelectorMapElement,
     {
+        unimplemented!("removed for staging");
+        /*
         self.get_all_matching_rules_with_universal_tails(
             element,
             rule_hash_target,
@@ -291,6 +293,7 @@ impl SelectorMap<Rule> {
             false,
             debug_html_str,
         )
+        */
     }
 
     /// Append to `rule_list` all Rules in `self` that match element.
@@ -302,8 +305,10 @@ impl SelectorMap<Rule> {
         &'selectormap self,
         element: E,
         rule_hash_target: E,
-        matching_rules_list: &mut ApplicableDeclarationList,
-        mut matching_selectors: Option<&mut SmallVec<[&'selectormap Selector<SelectorImpl> ; 16]>>,
+        // matching_rules_list: &mut ApplicableDeclarationList,
+        // mut matching_selectors: Option<&mut SmallVec<[&'selectormap Selector<SelectorImpl> ; 16]>>,
+        preallocated_bucket_buffer: &mut Vec<&'selectormap [Rule]>,
+        selector_buffers: &mut PreallocatedSelectorBuffers<'selectormap, 'selectormap, E::Impl>,
         #[cfg(feature = "detailed_statistics")]
         mut selector_stats: Option<&mut SelectorStats<'selectormap, SelectorImpl>>,
         matching_context: &mut MatchingContext<E::Impl>,
@@ -323,13 +328,14 @@ impl SelectorMap<Rule> {
 
         let quirks_mode = matching_context.quirks_mode();
         let mut hits = 0;
-        let mut stats = Statistics::default();
 
         #[cfg(feature = "detailed_statistics")]
         let start = Start::now();
 
         if rule_hash_target.is_root() {
             hits += self.root.len();
+            preallocated_bucket_buffer.push(&self.root);
+            /*
             stats += SelectorMap::get_matching_rules(
                 element,
                 &self.root,
@@ -344,11 +350,14 @@ impl SelectorMap<Rule> {
                 skip_universal_tails,
                 debug_html_str,
             );
+            */
         }
 
         if let Some(id) = rule_hash_target.id() {
             if let Some(rules) = self.id_hash.get(id, quirks_mode) {
                 hits += rules.len();
+                preallocated_bucket_buffer.push(&rules);
+                /*
                 stats += SelectorMap::get_matching_rules(
                     element,
                     rules,
@@ -363,12 +372,15 @@ impl SelectorMap<Rule> {
                     skip_universal_tails,
                     debug_html_str,
                 )
+                */
             }
         }
 
         // TODO: this is my best guess at how to determine if an element is eligible to be matched against all the selectors that have common pseudo-classes such as :hover.
         if rule_hash_target.state().intersects(ElementState::RARE_PSEUDO_CLASS_STATES.complement()) {
             hits += self.common_pseudo_classes.len();
+            preallocated_bucket_buffer.push(&self.common_pseudo_classes);
+            /*
             stats += SelectorMap::get_matching_rules(
                 element,
                 &self.common_pseudo_classes,
@@ -383,11 +395,14 @@ impl SelectorMap<Rule> {
                 skip_universal_tails,
                 debug_html_str,
             );
+            */
         }
 
         rule_hash_target.each_class(|class| {
             if let Some(rules) = self.class_hash.get(&class, quirks_mode) {
                 hits += rules.len();
+                preallocated_bucket_buffer.push(&rules);
+                /*
                 stats += SelectorMap::get_matching_rules(
                     element,
                     rules,
@@ -402,12 +417,15 @@ impl SelectorMap<Rule> {
                     skip_universal_tails,
                     debug_html_str,
                 )
+                */
             }
         });
 
         rule_hash_target.each_attr_name(|name| {
             if let Some(rules) = self.attribute_hash.get(name) {
                 hits += rules.len();
+                preallocated_bucket_buffer.push(&rules);
+                /*
                 stats += SelectorMap::get_matching_rules(
                     element,
                     rules,
@@ -422,11 +440,14 @@ impl SelectorMap<Rule> {
                     skip_universal_tails,
                     debug_html_str,
                 )
+                */
             }
         });
 
         if let Some(rules) = self.local_name_hash.get(rule_hash_target.local_name()) {
             hits += rules.len();
+            preallocated_bucket_buffer.push(&rules);
+            /*
             stats += SelectorMap::get_matching_rules(
                 element,
                 rules,
@@ -441,6 +462,7 @@ impl SelectorMap<Rule> {
                 skip_universal_tails,
                 debug_html_str,
             )
+            */
         }
 
         if rule_hash_target
@@ -448,6 +470,8 @@ impl SelectorMap<Rule> {
             .intersects(ElementState::RARE_PSEUDO_CLASS_STATES)
         {
             hits += self.rare_pseudo_classes.len();
+            preallocated_bucket_buffer.push(&self.rare_pseudo_classes);
+            /*
             stats += SelectorMap::get_matching_rules(
                 element,
                 &self.rare_pseudo_classes,
@@ -462,10 +486,13 @@ impl SelectorMap<Rule> {
                 skip_universal_tails,
                 debug_html_str,
             );
+            */
         }
 
         if let Some(rules) = self.namespace_hash.get(rule_hash_target.namespace()) {
             hits += rules.len();
+            preallocated_bucket_buffer.push(&rules);
+            /*
             stats += SelectorMap::get_matching_rules(
                 element,
                 rules,
@@ -480,9 +507,12 @@ impl SelectorMap<Rule> {
                 skip_universal_tails,
                 debug_html_str,
             )
+            */
         }
 
         hits += self.other.len();
+        preallocated_bucket_buffer.push(&self.other);
+        /*
         stats += SelectorMap::get_matching_rules(
             element,
             &self.other,
@@ -497,8 +527,11 @@ impl SelectorMap<Rule> {
             skip_universal_tails,
             debug_html_str,
         );
+        */
         if !skip_universal_tails {
             hits += self.universal_tails.len();
+            preallocated_bucket_buffer.push(&self.universal_tails);
+            /*
             stats += SelectorMap::get_matching_rules(
                 element,
                 &self.universal_tails,
@@ -513,9 +546,12 @@ impl SelectorMap<Rule> {
                 false,
                 debug_html_str,
             );
+            */
         }
         if !skip_universal_buckets {
             hits += self.universal_buckets.len();
+            preallocated_bucket_buffer.push(&self.universal_buckets);
+            /*
             stats += SelectorMap::get_matching_rules(
                 element,
                 &self.universal_buckets,
@@ -530,12 +566,26 @@ impl SelectorMap<Rule> {
                 false,
                 debug_html_str,
             );
+            */
         }
         #[cfg(feature = "detailed_statistics")]
         let duration = start.elapsed();
+        let mut stats = SelectorMap::get_matching_rules(
+            element,
+            &preallocated_bucket_buffer,
+            selector_buffers,
+            #[cfg(feature = "detailed_statistics")]
+            selector_stats.as_deref_mut(),
+            matching_context,
+            cascade_level,
+            cascade_data,
+            stylist,
+            skip_universal_tails,
+            debug_html_str,
+        );
         #[cfg(feature = "detailed_statistics")]
         {
-            stats.times.querying_selector_map = duration - stats.times._time_inside_buckets;
+            stats.times.querying_selector_map = duration;
         }
         stats.counts.selector_map_hits = hits;
         stats
@@ -545,9 +595,11 @@ impl SelectorMap<Rule> {
     /// Returns number of fast-rejects from the bloom filter.
     pub(crate) fn get_matching_rules<'rule, E>(
         element: E,
-        rules: &'rule [Rule],
-        matching_rules: &mut ApplicableDeclarationList,
-        mut matching_selectors: Option<&mut SmallVec<[&'rule Selector<SelectorImpl>; 16]>>,
+        // rules: &'rule [Rule],
+        buckets: &[&'rule [Rule]], // can't put this buffer in the PreallocatedSelectorBuffers, because that would create a circular dependency between style and selectors
+        // matching_rules: &mut ApplicableDeclarationList, // gonna have to remove this from our baseline
+        // mut matching_selectors: Option<&mut SmallVec<[&'rule Selector<SelectorImpl>; 16]>>,
+        selector_buffers: &mut PreallocatedSelectorBuffers<'rule, 'rule, E::Impl>,
         #[cfg(feature = "detailed_statistics")]
         mut selector_stats: Option<&mut SelectorStats<'rule, SelectorImpl>>,
         matching_context: &mut MatchingContext<E::Impl>,
@@ -561,71 +613,90 @@ impl SelectorMap<Rule> {
         E: SelectorMapElement,
     {
         use selectors::matching::IncludeStartingStyle;
-
+        /*
         #[cfg(feature = "detailed_statistics")]
         let start = Start::now();
+        */
         let include_starting_style = matches!(
             matching_context.include_starting_style,
             IncludeStartingStyle::Yes
         );
         let mut acc_stats = Statistics::default();
-        for rule in rules {
-            #[cfg(feature = "debug_element")]
-            if let Some(html_str) = _debug_html_str {
-                debug_element_selector(element, html_str, &rule.selector);
-            }
-            let scope_proximity = if rule.scope_condition_id == ScopeConditionId::none() {
-                let matched = matches_selector(
-                    &rule.selector,
-                    0,
-                    Some(&rule.hashes),
-                    &element,
-                    matching_context,
-                    &mut acc_stats,
-                    #[cfg(feature = "detailed_statistics")]
-                    selector_stats.as_deref_mut(),
-                );
-                if !matched {
-                    continue;
-                }
-                ScopeProximity::infinity()
-            } else {
-                let result = cascade_data.find_scope_proximity_if_matching(
-                    rule,
-                    element,
-                    matching_context,
-                    &mut acc_stats,
-                    #[cfg(feature = "detailed_statistics")]
-                    selector_stats.as_deref_mut(),
-                );
-                if result == ScopeProximity::infinity() {
-                    continue;
-                }
-                result
-            };
 
-            // TODO: figure out what stats to push for these if statements below the above one.
-            if rule.container_condition_id != ContainerConditionId::none() {
-                if !cascade_data.container_condition_matches(
-                    rule.container_condition_id,
-                    stylist,
-                    element,
-                    matching_context,
-                ) {
-                    continue;
-                }
+        #[cfg(debug_assertions)]
+        let rule_iter = buckets.iter().map(|bucket| bucket.iter()).flatten();
+        debug_assert!(
+            rule_iter.clone().all(|rule| rule.scope_condition_id == ScopeConditionId::none()),
+            "all rules need to have ScopeConditionId::none() for simple staging"
+        );
+        for bucket in buckets {
+            for rule in *bucket {
+                selector_buffers.bloom_filter_input.push((&rule.selector, Some(&rule.hashes)));
             }
-
-            if rule.is_starting_style {
-                // Set this flag if there are any rules inside @starting-style. This flag is for
-                // optimization to avoid any redundant resolution of starting style if the author
-                // doesn't specify for this element.
-                matching_context.has_starting_style = true;
-
-                if !include_starting_style {
-                    continue;
-                }
+        }
+        let scope_proximity = { // if rule.scope_condition_id == ScopeConditionId::none() {
+        /* let matched = */
+            matches_selector(
+                // &rule.selector,
+                selector_buffers,
+                0,
+                // Some(&rule.hashes),
+                &element,
+                matching_context,
+                &mut acc_stats,
+                #[cfg(feature = "detailed_statistics")]
+                selector_stats.as_deref_mut(),
+            );
+            /*
+            if !matched {
+                continue;
             }
+            */
+            ScopeProximity::infinity()
+        }; /* else {
+            let result = cascade_data.find_scope_proximity_if_matching(
+                rule,
+                element,
+                matching_context,
+                &mut acc_stats,
+                #[cfg(feature = "detailed_statistics")]
+                selector_stats.as_deref_mut(),
+            );
+            if result == ScopeProximity::infinity() {
+                continue;
+            }
+            result
+        };
+        */
+
+
+        debug_assert!(rule_iter.clone().all(|rule| rule.container_condition_id == ContainerConditionId::none()), "simple staging");
+        /*
+        // TODO: figure out what stats to push for these if statements below the above one.
+        if rule.container_condition_id != ContainerConditionId::none() {
+            if !cascade_data.container_condition_matches(
+                rule.container_condition_id,
+                stylist,
+                element,
+                matching_context,
+            ) {
+                continue;
+            }
+        }
+        */
+
+        debug_assert!(!rule_iter.clone().any(|rule| rule.is_starting_style), "simple staging");
+        /*
+        if rule.is_starting_style {
+            // Set this flag if there are any rules inside @starting-style. This flag is for
+            // optimization to avoid any redundant resolution of starting style if the author
+            // doesn't specify for this element.
+            matching_context.has_starting_style = true;
+
+            if !include_starting_style {
+                continue;
+            }
+        }
 
             matching_rules.push(rule.to_applicable_declaration_block(
                 cascade_level,
@@ -641,6 +712,7 @@ impl SelectorMap<Rule> {
         {
             acc_stats.times._time_inside_buckets = start.elapsed();
         }
+        */
         acc_stats
     }
 }

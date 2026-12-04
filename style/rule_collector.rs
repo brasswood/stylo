@@ -221,6 +221,8 @@ where
         cascade_level: CascadeLevel,
         cascade_data: &CascadeData,
     ) {
+        unimplemented!("removed for staging")
+        /*
         debug_assert!(self.in_sort_scope, "Rules gotta be sorted");
         SelectorMap::get_matching_rules(
             self.element,
@@ -236,6 +238,7 @@ where
             false,
             None,
         );
+        */
     }
 
     #[inline]
