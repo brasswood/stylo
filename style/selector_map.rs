@@ -13,7 +13,7 @@ use crate::sharing::StyleSharingElement;
 use crate::rule_tree::CascadeLevel;
 use crate::selector_parser::SelectorImpl;
 use crate::stylesheets::scope_rule::ImplicitScopeRoot;
-use crate::stylist::{CascadeData, ContainerConditionId, Rule, ScopeConditionId, Stylist, UniversalBucketRule, UniversalTailRule};
+use crate::stylist::{CascadeData, ContainerConditionId, Rule, ScopeConditionId, Stylist, UniversalTailRule};
 use crate::AllocErr;
 use crate::values::AtomIdent;
 use crate::values::computed::Display;
@@ -308,7 +308,7 @@ impl SelectorMap<Rule> {
         // matching_rules_list: &mut ApplicableDeclarationList,
         // mut matching_selectors: Option<&mut SmallVec<[&'selectormap Selector<SelectorImpl> ; 16]>>,
         preallocated_bucket_buffer: &mut Vec<&'selectormap [Rule]>,
-        selector_buffers: &mut PreallocatedSelectorBuffers<'selectormap, 'selectormap, E::Impl>,
+        selector_buffers: &mut PreallocatedSelectorBuffers<'selectormap, 'selectormap, Selector<SelectorImpl>>,
         #[cfg(feature = "detailed_statistics")]
         mut selector_stats: Option<&mut SelectorStats<'selectormap, SelectorImpl>>,
         matching_context: &mut MatchingContext<E::Impl>,
@@ -599,7 +599,7 @@ impl SelectorMap<Rule> {
         buckets: &[&'rule [Rule]], // can't put this buffer in the PreallocatedSelectorBuffers, because that would create a circular dependency between style and selectors
         // matching_rules: &mut ApplicableDeclarationList, // gonna have to remove this from our baseline
         // mut matching_selectors: Option<&mut SmallVec<[&'rule Selector<SelectorImpl>; 16]>>,
-        selector_buffers: &mut PreallocatedSelectorBuffers<'rule, 'rule, E::Impl>,
+        selector_buffers: &mut PreallocatedSelectorBuffers<'rule, 'rule, Selector<SelectorImpl>>,
         #[cfg(feature = "detailed_statistics")]
         mut selector_stats: Option<&mut SelectorStats<'rule, SelectorImpl>>,
         matching_context: &mut MatchingContext<E::Impl>,
@@ -769,14 +769,53 @@ impl SelectorMap<UniversalTailRule> {
     }
 }
 
+/// A universal-bucket rule indexed by the compound immediately to its left.
+#[derive(Clone, Debug, MallocSizeOf)]
+pub struct UniversalBucketSelector {
+    /// The original style rule.
+    #[ignore_malloc_size_of = "CssRules have primary refs, we measure there"]
+    pub selector: Selector<SelectorImpl>,
+    /// The activation offset
+    pub activation_offset: usize,
+    /// Whether the first combinator is the descendant combinator
+    pub matches_descendants: bool,
+}
+
+impl UniversalBucketSelector {
+    /// Create a new UniversalBucketSelector from a Rule
+    pub fn new(rule: Rule, activation_offset: usize, matches_descendants: bool) -> Self {
+        Self {
+            selector: rule.selector,
+            activation_offset,
+            matches_descendants,
+        }
+    }
+
+    /// Returns the original selector represented by this entry.
+    pub fn selector(&self) -> &Selector<SelectorImpl> {
+        &self.selector
+    }
+
+    /// Returns whether the entry remains active below the activating element.
+    pub fn matches_descendants(&self) -> bool {
+        self.matches_descendants
+    }
+}
+
+impl SelectorMapEntry for UniversalBucketSelector {
+    fn selector(&self) -> SelectorIter<'_, SelectorImpl> {
+        self.selector.iter_from(self.activation_offset)
+    }
+}
+
 // Analogous to SelectorMap::get_matching_selectors because it's called inside get_matching_universal_tails
 // But not analogous to it because it runs for one rule whereas get_matching_selectors runs for a list of rules.
-fn try_bless_universal_bucket_rule<'a, E>(
-    entry: &'a UniversalBucketRule,
+fn try_bless_universal_bucket_selector<'a, E>(
+    selector: &'a UniversalBucketSelector,
     element: E,
     element_depth: usize,
-    bless_list: &mut SmallVec<[(&'a UniversalBucketRule, usize); 16]>,
-    seen: &mut SmallVec<[&'a UniversalBucketRule; 4]>,
+    bless_list: &mut SmallVec<[(&'a UniversalBucketSelector, usize); 16]>,
+    seen: &mut SmallVec<[&'a UniversalBucketSelector; 4]>,
     matching_context: &mut MatchingContext<E::Impl>,
     statistics: &mut Statistics,
     #[cfg(feature = "detailed_statistics")]
@@ -788,20 +827,18 @@ where
     let is_active = bless_list.iter().any(|(active, last_depth)| {
         active.matches_descendants
             && *last_depth >= element_depth
-            && active.rule.source_order == entry.rule.source_order
-            && active.rule.selector == entry.rule.selector
+            && active.selector == selector.selector
     });
     let already_seen = seen.iter().any(|candidate| {
-        candidate.rule.source_order == entry.rule.source_order
-            && candidate.rule.selector == entry.rule.selector
+            candidate.selector == selector.selector
     });
     if is_active || already_seen {
         return;
     }
-    seen.push(entry);
+    seen.push(selector);
     let matched = matches_selector_at_offset_as_subject(
-        &entry.rule.selector,
-        entry.activation_offset,
+        &selector.selector,
+        selector.activation_offset,
         &element,
         matching_context,
         statistics,
@@ -809,18 +846,19 @@ where
         selector_stats,
     );
     if matched {
-        let last_depth = if entry.matches_descendants { usize::MAX } else { element_depth + 1 };
-        bless_list.push((entry, last_depth));
+        let last_depth = if selector.matches_descendants { usize::MAX } else { element_depth + 1 };
+        bless_list.push((selector, last_depth));
     }
 }
 
-impl SelectorMap<UniversalBucketRule> {
+impl SelectorMap<UniversalBucketSelector> {
     /// Finds universal-bucket rules whose activator matches this element.
     pub fn get_matching_universal_bucket_rules<'selectormap, E>(
         &'selectormap self,
         element: E,
         element_depth: usize,
-        bless_list: &mut SmallVec<[(&'selectormap UniversalBucketRule, usize); 16]>,
+        selector_buffers: &mut PreallocatedSelectorBuffers<'selectormap, 'selectormap, UniversalBucketSelector>,
+        bless_list: &mut SmallVec<[(&'selectormap UniversalBucketSelector, usize); 16]>,
         #[cfg(feature = "detailed_statistics")]
         mut selector_stats: Option<&mut SelectorStats<'selectormap, SelectorImpl>>,
         matching_context: &mut MatchingContext<E::Impl>,
@@ -832,13 +870,19 @@ impl SelectorMap<UniversalBucketRule> {
         let start = Start::now();
         let mut hits = 0;
         let mut stats = Statistics::default();
-        let mut seen: SmallVec<[&UniversalBucketRule; 4]> = SmallVec::new();
+        let mut seen: SmallVec<[&UniversalBucketSelector; 4]> = SmallVec::new();
         self.lookup(element, matching_context.quirks_mode(), None, |entry| {
-            #[cfg(feature = "detailed_statistics")]
-            let start = Start::now();
             hits += 1;
-            try_bless_universal_bucket_rule(
-                entry,
+            selector_buffers.matches_complex_selector_input.push(entry);
+            true
+        });
+        #[cfg(feature = "detailed_statistics")]
+        {
+            stats.times.querying_selector_map = start.elapsed();
+        }
+        for selector in &selector_buffers.matches_complex_selector_input {
+            try_bless_universal_bucket_selector(
+                selector,
                 element,
                 element_depth,
                 bless_list,
@@ -848,15 +892,7 @@ impl SelectorMap<UniversalBucketRule> {
                 #[cfg(feature = "detailed_statistics")]
                 selector_stats.as_deref_mut(),
             );
-            #[cfg(feature = "detailed_statistics")]
-            {
-                stats.times._time_inside_buckets += start.elapsed();
-            }
-            true
-        });
-        #[cfg(feature = "detailed_statistics")]
-        {
-            stats.times.querying_selector_map = start.elapsed() - stats.times._time_inside_buckets;
+
         }
         stats.counts.tail_selector_map_hits = hits;
         stats

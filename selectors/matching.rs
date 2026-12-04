@@ -93,14 +93,14 @@ bitflags! {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PreallocatedSelectorBuffers<'selector, 'hashes, Impl: SelectorImpl> {
-    pub bloom_filter_input: Vec<(&'selector Selector<Impl>, Option<&'hashes AncestorHashes>)>, // putting the option in the list, yes. We branched on every Option<AncestorHashes> without staging so it makes sense to branch on it with staging, right?
-    pub matches_complex_selector_input: Vec<&'selector Selector<Impl>>,
-    pub output: Vec<&'selector Selector<Impl>>, // TODO: do we want to just leave output as like a SmallVec 16
+pub struct PreallocatedSelectorBuffers<'selector, 'hashes, Sel> {
+    pub bloom_filter_input: Vec<(&'selector Sel, Option<&'hashes AncestorHashes>)>, // putting the option in the list, yes. We branched on every Option<AncestorHashes> without staging so it makes sense to branch on it with staging, right?
+    pub matches_complex_selector_input: Vec<&'selector Sel>,
+    pub output: Vec<&'selector Sel>, // TODO: do we want to just leave output as like a SmallVec 16
     capacity: usize,
 }
 
-impl<'selector, Impl: SelectorImpl> PreallocatedSelectorBuffers<'selector, '_, Impl> {
+impl<'selector, Sel> PreallocatedSelectorBuffers<'selector, '_, Sel> {
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
             bloom_filter_input: Vec::with_capacity(capacity),
@@ -110,7 +110,7 @@ impl<'selector, Impl: SelectorImpl> PreallocatedSelectorBuffers<'selector, '_, I
         }
     }
 
-    pub fn take(&mut self) -> Vec<&'selector Selector<Impl>> {
+    pub fn take(&mut self) -> Vec<&'selector Sel> {
         self.bloom_filter_input.clear();
         self.matches_complex_selector_input.clear();
         std::mem::replace(&mut self.output, Vec::with_capacity(self.capacity))
@@ -308,7 +308,7 @@ pub fn selector_may_match(hashes: &AncestorHashes, bf: &BloomFilter) -> bool {
 #[inline(always)]
 pub fn check_selector_bloom_filter_staged<'selector, 'hashes, E>(
     // hashes: Option<&AncestorHashes>,
-    selector_buffers: &mut PreallocatedSelectorBuffers<'selector, 'hashes, E::Impl>,
+    selector_buffers: &mut PreallocatedSelectorBuffers<'selector, 'hashes, Selector<E::Impl>>,
     bloom_filter: Option<&BloomFilter>,
     statistics: &mut Statistics,
 )
@@ -448,7 +448,7 @@ impl From<SelectorMatchingResult> for KleeneValue {
 
 pub fn matches_selector_staged<'selector, 'hashes, E>(
     // selector: &'a Selector<E::Impl>,
-    selector_buffers: &mut PreallocatedSelectorBuffers<'selector, 'hashes, E::Impl>,
+    selector_buffers: &mut PreallocatedSelectorBuffers<'selector, 'hashes, Selector<E::Impl>>,
     offset: usize,
     // hashes: Option<&AncestorHashes>,
     element: &E,
@@ -609,7 +609,7 @@ where
 #[cfg_attr(not(feature = "debug_element"), inline(always))]
 pub fn matches_selector_kleene_staged<'selector, 'hashes, E>(
     // selector: &'a Selector<E::Impl>,
-    selector_buffers: &mut PreallocatedSelectorBuffers<'selector, 'hashes, E::Impl>,
+    selector_buffers: &mut PreallocatedSelectorBuffers<'selector, 'hashes, Selector<E::Impl>>,
     offset: usize,
     // hashes: Option<&AncestorHashes>,
     element: &E,
