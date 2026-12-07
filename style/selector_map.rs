@@ -22,7 +22,7 @@ use atomic_refcell::AtomicRef;
 use dom::ElementState;
 use precomputed_hash::PrecomputedHash;
 use selectors::{Element, OpaqueElement};
-use selectors::matching::{MatchingContext, PreallocatedSelectorBuffers, Statistics, matches_selector, matches_selector_at_offset_as_subject, matches_selector_staged};
+use selectors::matching::{MatchingContext, PreallocatedSelectorBuffers, Statistics, matches_selector, matches_selector_at_offset_as_subject, matches_selector_staged, selector_may_match};
 #[cfg(feature = "detailed_statistics")]
 use selectors::matching::SelectorStats;
 use selectors::parser::{AncestorHashes, Combinator, Component, Selector, SelectorIter};
@@ -630,9 +630,20 @@ impl SelectorMap<Rule> {
             rule_iter.clone().all(|rule| rule.scope_condition_id == ScopeConditionId::none()),
             "all rules need to have ScopeConditionId::none() for simple staging"
         );
+        // Bloom-check each rule while walking its bucket, so only the rules that
+        // survive the filter are copied into a buffer for slow matching.
+        // Copying every rule into `bloom_filter_input` first costs a few cycles
+        // per rule, which adds up over the many rules that get fast-rejected.
+        let bloom_filter = matching_context.bloom_filter;
         for bucket in buckets {
             for rule in *bucket {
-                selector_buffers.bloom_filter_input.push((&rule.selector, Some(&rule.hashes)));
+                if let Some(bloom_filter) = bloom_filter {
+                    if !selector_may_match(&rule.hashes, bloom_filter) {
+                        acc_stats.counts.fast_rejects += 1;
+                        continue;
+                    }
+                }
+                selector_buffers.matches_complex_selector_input.push(&rule.selector);
             }
         }
         let scope_proximity = { // if rule.scope_condition_id == ScopeConditionId::none() {
