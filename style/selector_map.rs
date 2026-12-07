@@ -716,12 +716,10 @@ where
     let is_active = bless_list.iter().any(|(active, last_depth)| {
         active.matches_descendants
             && *last_depth >= element_depth
-            && active.rule.source_order == entry.rule.source_order
             && active.rule.selector == entry.rule.selector
     });
     let already_seen = seen.iter().any(|candidate| {
-        candidate.rule.source_order == entry.rule.source_order
-            && candidate.rule.selector == entry.rule.selector
+        candidate.rule.selector == entry.rule.selector
     });
     if is_active || already_seen {
         return;
