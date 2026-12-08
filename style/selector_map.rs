@@ -793,12 +793,16 @@ pub struct UniversalBucketSelector {
     pub activation_offset: usize,
     /// Whether the first combinator is the descendant combinator
     pub matches_descendants: bool,
+    /// The original rule's source order, which distinguishes rules that share
+    /// a selector.
+    pub source_order: u32,
 }
 
 impl UniversalBucketSelector {
     /// Create a new UniversalBucketSelector from a Rule
     pub fn new(rule: Rule, activation_offset: usize, matches_descendants: bool) -> Self {
         Self {
+            source_order: rule.source_order,
             selector: rule.selector,
             activation_offset,
             matches_descendants,
@@ -843,10 +847,12 @@ where
         let is_active = bless_list.iter().any(|(active, last_depth)| {
             active.matches_descendants
                 && *last_depth >= element_depth
+                && active.source_order == selector.source_order
                 && active.selector == selector.selector
         });
         let already_seen = seen.iter().any(|candidate| {
-                candidate.selector == selector.selector
+            candidate.source_order == selector.source_order
+                && candidate.selector == selector.selector
         });
         if is_active || already_seen {
             continue;
