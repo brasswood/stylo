@@ -814,7 +814,7 @@ impl SelectorMapEntry for UniversalBucketSelector {
 
 // Analogous to SelectorMap::get_matching_selectors because it's called inside get_matching_universal_tails
 // But not analogous to it because it runs for one rule whereas get_matching_selectors runs for a list of rules.
-fn try_bless_universal_bucket_selector<'a, E>(
+fn try_bless_universal_bucket_selector_staged<'a, E>(
     dup_check_buffer: &mut Vec<&'a UniversalBucketSelector>,
     selector_buffers: &mut PreallocatedSelectorBuffers<'a, 'a, UniversalBucketSelector>,
     element: E,
@@ -895,7 +895,7 @@ impl SelectorMap<UniversalBucketSelector> {
         {
             stats.times.querying_selector_map = start.elapsed();
         }
-        try_bless_universal_bucket_selector(
+        try_bless_universal_bucket_selector_staged(
             dup_check_buffer,
             selector_buffers,
             element,
