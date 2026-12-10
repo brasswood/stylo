@@ -338,8 +338,7 @@ pub fn check_selector_bloom_filter(
     bloom_filter: Option<&BloomFilter>,
     statistics: &mut Statistics,
 ) -> bool {
-    #[cfg(not(debug_assertions))]
-    panic!("Don't use me in benchmarks, we should be staging");
+    crate::matching_path_check::assert_heavy_matcher_allowed();
     if let (Some(hashes), Some(bloom_filter)) = (hashes, bloom_filter) {
         #[cfg(feature = "time_fast_rejecting")]
         let start = Start::now();
@@ -681,8 +680,7 @@ pub fn matches_selector_kleene<'a, E>(
 where
     E: Element,
 {
-    #[cfg(not(debug_assertions))]
-    panic!("Don't use me in benchmarks because this hasn't been updated for staging, and doesn't time each match any more unless detailed selector_stats are enabled.");
+    crate::matching_path_check::assert_heavy_matcher_allowed();
     if !check_selector_bloom_filter(hashes, context.bloom_filter, statistics) {
         return KleeneValue::False;
     }
