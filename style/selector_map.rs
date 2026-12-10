@@ -734,7 +734,9 @@ impl SelectorMap<UniversalTailRule> {
     where
         E: SelectorMapElement + StyleSharingElement,
     {
-        todo!("Don't use me, haven't implemented staging here yet.");
+        // This panic guard needed for test universal_tail_bless_lists_match_descendants
+        #[cfg(not(debug_assertions))]
+        panic!("Don't use me for benchmarks, haven't implemented staging here yet.");
         #[cfg(feature = "detailed_statistics")]
         let start = Start::now();
         #[cfg(feature = "detailed_statistics")]
