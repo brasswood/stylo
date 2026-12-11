@@ -27,6 +27,7 @@ use selectors::matching::{MatchingContext, PreallocatedSelectorBuffers, Statisti
 use selectors::matching::SelectorStats;
 use selectors::parser::{ActivationSelector, Combinator, Component, Selector, SelectorIter};
 use smallvec::SmallVec;
+use std::cell::Cell;
 use std::collections::hash_map;
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hash, Hasher};
@@ -341,12 +342,14 @@ impl SelectorMap<Rule, ActivationRule> {
     pub fn get_all_matching_rules_with_universal_tails<'selectormap, E>(
         &'selectormap self,
         element: E,
+        element_depth: usize,
         rule_hash_target: E,
         // matching_rules_list: &mut ApplicableDeclarationList,
         // mut matching_selectors: Option<&mut SmallVec<[&'selectormap Selector<SelectorImpl> ; 16]>>,
         preallocated_bucket_buffer: &mut Vec<&'selectormap MultiBucket<Rule, ActivationRule>>,
         selector_buffers: &mut PreallocatedSelectorBuffers<'selectormap, 'selectormap, SelectorImpl>,
         bless_list: &mut SmallVec<[ActivationSelector<'selectormap, SelectorImpl>; 16]>,
+        previous_bless_list_depths: &mut SmallVec<[(&'selectormap Cell<Option<usize>>, Option<usize>); 5]>,
         #[cfg(feature = "detailed_statistics")]
         mut selector_stats: Option<&mut SelectorStats<'selectormap, SelectorImpl>>,
         matching_context: &mut MatchingContext<E::Impl>,
@@ -568,9 +571,11 @@ impl SelectorMap<Rule, ActivationRule> {
         let duration = start.elapsed();
         let mut stats = SelectorMap::get_matching_rules(
             element,
+            element_depth,
             &preallocated_bucket_buffer,
             selector_buffers,
             bless_list,
+            previous_bless_list_depths,
             #[cfg(feature = "detailed_statistics")]
             selector_stats.as_deref_mut(),
             matching_context,
@@ -591,12 +596,14 @@ impl SelectorMap<Rule, ActivationRule> {
     /// Returns number of fast-rejects from the bloom filter.
     pub(crate) fn get_matching_rules<'rule, E>(
         element: E,
+        element_depth: usize,
         // rules: &'rule [Rule],
         multi_buckets: &[&'rule MultiBucket<Rule, ActivationRule>], // can't put this buffer in the PreallocatedSelectorBuffers, because that would create a circular dependency between style and selectors
         // matching_rules: &mut ApplicableDeclarationList, // gonna have to remove this from our baseline
         // mut matching_selectors: Option<&mut SmallVec<[&'rule Selector<SelectorImpl>; 16]>>,
         selector_buffers: &mut PreallocatedSelectorBuffers<'rule, 'rule, SelectorImpl>,
         bless_list: &mut SmallVec<[ActivationSelector<'rule, SelectorImpl>; 16]>,
+        previous_bless_list_depths: &mut SmallVec<[(&'rule Cell<Option<usize>>, Option<usize>); 5]>,
         #[cfg(feature = "detailed_statistics")]
         mut selector_stats: Option<&mut SelectorStats<'rule, SelectorImpl>>,
         matching_context: &mut MatchingContext<E::Impl>,
@@ -638,7 +645,12 @@ impl SelectorMap<Rule, ActivationRule> {
                 selector_buffers.bloom_filter_input.push((&rule.selector, Some(&rule.hashes)));
             }
             for act_rule in &multi_bucket.activation {
-                if !act_rule.is_active.get() {
+                let proposed_depth = match act_rule.combinator {
+                    Combinator::Child => element_depth + 1,
+                    Combinator::Descendant => usize::MAX,
+                    _ => unreachable!(),
+                };
+                if proposed_depth > act_rule.max_depth.get().unwrap_or(0) {
                     selector_buffers.matches_complex_selector_activation_input.push(act_rule.get_selector());
                 }
             }
@@ -651,8 +663,10 @@ impl SelectorMap<Rule, ActivationRule> {
                 0,
                 // Some(&rule.hashes),
                 &element,
+                element_depth,
                 matching_context,
                 bless_list,
+                previous_bless_list_depths,
                 &mut acc_stats,
                 #[cfg(feature = "detailed_statistics")]
                 selector_stats.as_deref_mut(),

@@ -445,8 +445,10 @@ pub fn matches_selector_staged<'selector, 'hashes, E>(
     offset: usize,
     // hashes: Option<&AncestorHashes>,
     element: &E,
+    element_depth: usize,
     context: &mut MatchingContext<E::Impl>,
     bless_list: &mut SmallVec<[ActivationSelector<'selector, E::Impl>; 16]>,
+    previous_bless_list_depths: &mut SmallVec<[(&'selector Cell<Option<usize>>, Option<usize>); 5]>,
     statistics: &mut Statistics,
     #[cfg(feature = "detailed_statistics")]
     selector_stats: Option<&mut SelectorStats<'selector, E::Impl>>,
@@ -460,8 +462,10 @@ where
         selector_buffers,
         offset,
         element,
+        element_depth,
         context,
         bless_list,
+        previous_bless_list_depths,
         statistics,
         #[cfg(feature = "detailed_statistics")]
         selector_stats,
@@ -560,8 +564,10 @@ pub fn matches_selector_kleene_staged<'selector, 'hashes, E>(
     offset: usize,
     // hashes: Option<&AncestorHashes>,
     element: &E,
+    element_depth: usize,
     context: &mut MatchingContext<E::Impl>,
     bless_list: &mut SmallVec<[ActivationSelector<'selector, E::Impl>; 16]>,
+    previous_bless_list_depths: &mut SmallVec<[(&'selector Cell<Option<usize>>, Option<usize>); 5]>,
     statistics: &mut Statistics,
     #[cfg(feature = "detailed_statistics")]
     mut selector_stats: Option<&mut SelectorStats<'selector, E::Impl>>,
@@ -652,8 +658,21 @@ where
             );
         }
         if does_match.to_bool(true) {
-            act_sel.is_active.set(true);
-            bless_list.push(*act_sel);
+            let new_max_depth = match act_sel.combinator {
+                Combinator::Child => element_depth + 1,
+                Combinator::Descendant => usize::MAX,
+                _ => unreachable!(),
+            };
+            let curr_max_depth = if let Some(act_sel_max_depth) = act_sel.max_depth.get() {
+                act_sel_max_depth
+            } else {
+                bless_list.push(*act_sel);
+                0
+            };
+            if new_max_depth > curr_max_depth {
+                let prev_max_depth = act_sel.max_depth.replace(Some(new_max_depth));
+                previous_bless_list_depths.push((&act_sel.max_depth, prev_max_depth));
+            }
 
         }
     }

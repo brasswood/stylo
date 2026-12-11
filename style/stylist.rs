@@ -3892,7 +3892,7 @@ impl CascadeData {
                                     rule,
                                     activation_offset,
                                     combinator,
-                                    is_active: Cell::new(false),
+                                    max_depth: Cell::new(None),
                                 },
                                 quirks_mode
                             )?;
@@ -4899,8 +4899,8 @@ pub struct ActivationRule {
     /// The combinator (only descendant, child, next sibling, and later sibling will be allowed)
     #[ignore_malloc_size_of = "Combinator has no heap allocations"]
     pub combinator: Combinator,
-    /// Whether the activation rule is currently active in the bless list.
-    pub is_active: Cell<bool>,
+    /// The max depth to try matching this rule. None means the rule was never activated on this branch yet. Some means it was and is either currently active or is out of range, depending on the current element depth. Use usize::MAX to keep activated all the way down the tree.
+    pub max_depth: Cell<Option<usize>>,
 }
 
 impl ActivationRule {
@@ -4910,7 +4910,7 @@ impl ActivationRule {
             selector: &self.rule.selector,
             activation_offset: self.activation_offset,
             combinator: self.combinator,
-            is_active: &self.is_active,
+            max_depth: &self.max_depth,
         }
     }
 }

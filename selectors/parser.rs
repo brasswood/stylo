@@ -862,8 +862,8 @@ pub struct ActivationSelector<'a, Impl: SelectorImpl + Copy> {
     pub activation_offset: usize,
     /// The combinator (only descendant, child, next sibling, and later sibling will be allowed)
     pub combinator: Combinator,
-    /// the active flag
-    pub is_active: &'a Cell<bool>,
+    /// The max depth to try matching this selector. None means the selector was never activated on this branch yet. Some means it was and is either currently active or is out of range, depending on the current element depth. Use usize::MAX to keep activated all the way down the tree.
+    pub max_depth: &'a Cell<Option<usize>>,
 }
 
 /// A Selector stores a sequence of simple selectors and combinators. The
