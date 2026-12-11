@@ -12,7 +12,7 @@ use crate::selector_map::SelectorMap;
 use crate::selector_parser::PseudoElement;
 use crate::shared_lock::Locked;
 use crate::stylesheets::{layer_rule::LayerOrder, Origin};
-use crate::stylist::{AuthorStylesEnabled, CascadeData, Rule, RuleInclusion, Stylist};
+use crate::stylist::{AuthorStylesEnabled, CascadeData, ActivationRule, Rule, RuleInclusion, Stylist};
 use selectors::matching::MatchingContext;
 use servo_arc::ArcBorrow;
 use smallvec::SmallVec;
@@ -244,10 +244,11 @@ where
     #[inline]
     fn collect_rules_in_map(
         &mut self,
-        map: &SelectorMap<Rule>,
+        map: &SelectorMap<Rule, ActivationRule>,
         cascade_level: CascadeLevel,
         cascade_data: &CascadeData,
     ) {
+        unimplemented!("Removed for multibucket.");
         debug_assert!(self.in_sort_scope, "Rules gotta be sorted");
         map.get_all_matching_rules(
             self.element,

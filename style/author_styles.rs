@@ -31,7 +31,8 @@ where
 pub use self::GenericAuthorStyles as AuthorStyles;
 
 lazy_static! {
-    static ref EMPTY_CASCADE_DATA: Arc<CascadeData> = Arc::new_leaked(CascadeData::new());
+    // Removed for multibucket
+    // static ref EMPTY_CASCADE_DATA: Arc<CascadeData> = Arc::new_leaked(CascadeData::new());
 }
 
 impl<S> GenericAuthorStyles<S>
@@ -43,7 +44,7 @@ where
     pub fn new() -> Self {
         Self {
             stylesheets: AuthorStylesheetSet::new(),
-            data: EMPTY_CASCADE_DATA.clone(),
+            data: /* EMPTY_CASCADE_DATA.clone() */ Arc::new(CascadeData::new()),
         }
     }
 

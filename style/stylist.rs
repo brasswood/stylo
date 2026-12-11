@@ -30,7 +30,7 @@ use crate::properties_and_values::registry::{
 use crate::rule_cache::{RuleCache, RuleCacheConditions};
 use crate::rule_collector::RuleCollector;
 use crate::rule_tree::{CascadeLevel, RuleTree, StrongRuleNode, StyleSource};
-use crate::selector_map::{PrecomputedHashMap, PrecomputedHashSet, SelectorMap, SelectorMapElement, SelectorMapEntry, UniversalBucketSelector, is_universal_bucket_selector};
+use crate::selector_map::{PrecomputedHashMap, PrecomputedHashSet, SelectorMap, SelectorMapElement, SelectorMapEntry, is_universal_bucket_selector};
 use crate::selector_parser::{
     NonTSPseudoClass, PerPseudoElementMap, PseudoElement, SelectorImpl, SnapshotMap,
 };
@@ -77,12 +77,12 @@ use selectors::matching::{
 use selectors::matching::SelectorStats;
 use selectors::matching::{MatchingForInvalidation, VisitedHandlingMode};
 use selectors::parser::{
-    AncestorHashes, Combinator, Component, MatchesFeaturelessHost, Selector, SelectorIter,
-    SelectorList,
+    ActivationSelector, AncestorHashes, Combinator, Component, MatchesFeaturelessHost, Selector, SelectorIter, SelectorList,
 };
 use selectors::visitor::{SelectorListKind, SelectorVisitor};
 use servo_arc::{Arc, ArcBorrow, ThinArc};
 use smallvec::SmallVec;
+use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
 use std::hash::{Hash, Hasher};
 use std::sync::Mutex;
@@ -277,10 +277,17 @@ pub fn add_size_of_ua_cache(ops: &mut MallocSizeOfOps, sizes: &mut ServoStyleSet
         .add_size_of(ops, sizes);
 }
 
+// Removed for multibuckets
+/*
 lazy_static! {
     /// A cache of computed user-agent data, to be shared across documents.
     static ref UA_CASCADE_DATA_CACHE: Mutex<UserAgentCascadeDataCache> =
         Mutex::new(UserAgentCascadeDataCache::new());
+}
+*/
+
+thread_local! {
+    static UA_CASCADE_DATA_CACHE: RefCell<UserAgentCascadeDataCache> = RefCell::new(UserAgentCascadeDataCache::new());
 }
 
 impl CascadeDataCacheEntry for UserAgentCascadeData {
@@ -343,6 +350,8 @@ struct UserAgentCascadeData {
     precomputed_pseudo_element_decls: PrecomputedPseudoElementDeclarations,
 }
 
+// removed for multibuckets
+/*
 lazy_static! {
     /// The empty UA cascade data for un-filled stylists.
     static ref EMPTY_UA_CASCADE_DATA: Arc<UserAgentCascadeData> = {
@@ -351,6 +360,7 @@ lazy_static! {
         arc
     };
 }
+*/
 
 /// All the computed information for all the stylesheets that apply to the
 /// document.
@@ -366,7 +376,7 @@ pub struct DocumentCascadeData {
 impl Default for DocumentCascadeData {
     fn default() -> Self {
         Self {
-            user_agent: EMPTY_UA_CASCADE_DATA.clone(),
+            user_agent: Arc::new(UserAgentCascadeData::default()) /* EMPTY_UA_CASCADE_DATA.clone() */,
             user: Default::default(),
             author: Default::default(),
             per_origin: Default::default(),
@@ -442,21 +452,24 @@ impl DocumentCascadeData {
             // Dirty check is just a minor optimization (no need to grab the
             // lock if nothing has changed).
             if origin_flusher.dirty() {
-                let mut ua_cache = UA_CASCADE_DATA_CACHE.lock().unwrap();
-                let new_data = ua_cache.lookup(
-                    device,
-                    quirks_mode,
-                    origin_flusher,
-                    guards.ua_or_user,
-                    &self.user_agent,
-                )?;
-                if let Some(new_data) = new_data {
-                    self.user_agent = new_data;
-                }
-                let _unused_entries = ua_cache.take_unused();
-                // See the comments in take_unused() as for why the following
-                // line.
-                std::mem::drop(ua_cache);
+                UA_CASCADE_DATA_CACHE.with(|cache| {
+                    let mut ua_cache = cache.borrow_mut();
+                    let new_data = ua_cache.lookup(
+                        device,
+                        quirks_mode,
+                        origin_flusher,
+                        guards.ua_or_user,
+                        &self.user_agent,
+                    )?;
+                    if let Some(new_data) = new_data {
+                        self.user_agent = new_data;
+                    }
+                    let _unused_entries = ua_cache.take_unused();
+                    // See the comments in take_unused() as for why the following
+                    // line.
+                    std::mem::drop(ua_cache);
+                    Ok::<(), AllocErr>(())
+                })?;
             }
         }
 
@@ -795,10 +808,13 @@ impl Stylist {
         device: Device,
         quirks_mode: QuirksMode,
         use_edge_selector_optimization: bool,
+        universal_tail_mode: UniversalTailMode,
     ) -> Self {
         let mut cascade_data = DocumentCascadeData::default();
         cascade_data.user.use_edge_selector_optimization = use_edge_selector_optimization;
         cascade_data.author.use_edge_selector_optimization = use_edge_selector_optimization;
+        cascade_data.user.universal_tail_mode = universal_tail_mode;
+        cascade_data.author.universal_tail_mode = universal_tail_mode;
         Self {
             device,
             quirks_mode,
@@ -1984,7 +2000,9 @@ impl Stylist {
 
     /// Shutdown the static data that this module stores.
     pub fn shutdown() {
-        let _entries = UA_CASCADE_DATA_CACHE.lock().unwrap().take_all();
+        UA_CASCADE_DATA_CACHE.with(|cache| {
+            let _entries = cache.borrow_mut().take_all();
+        })
     }
 }
 
@@ -2637,7 +2655,7 @@ impl<Map: Default + MallocSizeOf> GenericElementAndPseudoRules<Map> {
     }
 }
 
-type ElementAndPseudoRules = GenericElementAndPseudoRules<SelectorMap<Rule>>;
+type ElementAndPseudoRules = GenericElementAndPseudoRules<SelectorMap<Rule, ActivationRule>>;
 type PartMap = PrecomputedHashMap<Atom, SmallVec<[Rule; 1]>>;
 type PartElementAndPseudoRules = GenericElementAndPseudoRules<PartMap>;
 
@@ -3098,15 +3116,11 @@ impl Default for StylistImplicitScopeRoot {
 pub struct CascadeData {
     use_edge_selector_optimization: bool,
 
+    universal_tail_mode: UniversalTailMode,
+
     /// The data coming from normal style rules that apply to elements at this
     /// cascade level.
     normal_rules: ElementAndPseudoRules,
-
-    /// Rules with descendant-universal tails, indexed by their activator.
-    universal_tail_rules: SelectorMap<UniversalTailRule>,
-
-    /// Universal-bucket rules that can be activated by a matching ancestor.
-    universal_bucket_selectors: SelectorMap<UniversalBucketSelector>,
 
     /// The `:host` pseudo rules that are the rightmost selector (without
     /// accounting for pseudo-elements), or `:scope` rules that may match
@@ -3186,7 +3200,7 @@ pub struct CascadeData {
     /// on state that is not otherwise visible to the cache, like attributes or
     /// tree-structural state like child index and pseudos).
     #[ignore_malloc_size_of = "Arc"]
-    selectors_for_cache_revalidation: SelectorMap<RevalidationSelectorAndHashes>,
+    selectors_for_cache_revalidation: SelectorMap<RevalidationSelectorAndHashes, ()>,
 
     /// A map with all the animations at this `CascadeData`'s origin, indexed
     /// by name.
@@ -3232,6 +3246,17 @@ pub struct CascadeData {
     num_declarations: usize,
 }
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq, MallocSizeOf)]
+/// The universal tail bless list optimization mode
+pub enum UniversalTailMode {
+    /// Only handle explicit universal tails (selectors that end in *)
+    UniversalTails,
+    /// Handle any selector that would go in the universal bucket (e.g. selectors that end in :not())
+    UniversalBuckets,
+    /// Don't do the bless list optimization
+    None,
+}
+
 lazy_static! {
     static ref IMPLICIT_SCOPE: SelectorList<SelectorImpl> = {
         // Implicit scope, as per https://github.com/w3c/csswg-drafts/issues/10196
@@ -3264,9 +3289,8 @@ impl CascadeData {
     pub fn new() -> Self {
         Self {
             use_edge_selector_optimization: false,
+            universal_tail_mode: UniversalTailMode::None,
             normal_rules: ElementAndPseudoRules::default(),
-            universal_tail_rules: SelectorMap::new(),
-            universal_bucket_selectors: SelectorMap::new(),
             featureless_host_rules: None,
             slotted_rules: None,
             part_rules: None,
@@ -3417,19 +3441,8 @@ impl CascadeData {
 
     /// Returns the normal rule map for a given pseudo-element.
     #[inline]
-    pub fn normal_rules(&self, pseudo_elements: &[PseudoElement]) -> Option<&SelectorMap<Rule>> {
+    pub fn normal_rules(&self, pseudo_elements: &[PseudoElement]) -> Option<&SelectorMap<Rule, ActivationRule>> {
         self.normal_rules.rules(pseudo_elements)
-    }
-
-    /// Returns descendant-universal rules indexed by their activating compound.
-    #[inline]
-    pub fn universal_tail_rules(&self) -> &SelectorMap<UniversalTailRule> {
-        &self.universal_tail_rules
-    }
-
-    /// Returns universal-bucket rules indexed by their activating compound.
-    pub fn universal_bucket_selectors(&self) -> &SelectorMap<UniversalBucketSelector> {
-        &self.universal_bucket_selectors
     }
 
     /// Returns the featureless pseudo rule map for a given pseudo-element.
@@ -3437,7 +3450,7 @@ impl CascadeData {
     pub fn featureless_host_rules(
         &self,
         pseudo_elements: &[PseudoElement],
-    ) -> Option<&SelectorMap<Rule>> {
+    ) -> Option<&SelectorMap<Rule, ActivationRule>> {
         self.featureless_host_rules
             .as_ref()
             .and_then(|d| d.rules(pseudo_elements))
@@ -3450,7 +3463,7 @@ impl CascadeData {
 
     /// Returns the slotted rule map for a given pseudo-element.
     #[inline]
-    pub fn slotted_rules(&self, pseudo_elements: &[PseudoElement]) -> Option<&SelectorMap<Rule>> {
+    pub fn slotted_rules(&self, pseudo_elements: &[PseudoElement]) -> Option<&SelectorMap<Rule, ActivationRule>> {
         self.slotted_rules
             .as_ref()
             .and_then(|d| d.rules(pseudo_elements))
@@ -3565,8 +3578,6 @@ impl CascadeData {
 
     fn shrink_maps_if_needed(&mut self) {
         self.normal_rules.shrink_if_needed();
-        self.universal_tail_rules.shrink_if_needed();
-        self.universal_bucket_selectors.shrink_if_needed();
         if let Some(ref mut host_rules) = self.featureless_host_rules {
             host_rules.shrink_if_needed();
         }
@@ -3862,40 +3873,34 @@ impl CascadeData {
                 // :scope may match featureless shadow host if the scope
                 // root is the shadow root.
                 // See https://github.com/w3c/csswg-drafts/issues/9025
-                let rules = if matches_featureless_host_only {
+                if matches_featureless_host_only {
                     self.featureless_host_rules
                         .get_or_insert_with(|| Box::new(Default::default()))
+                        .for_insertion(&pseudo_elements)
+                        .insert(rule, quirks_mode)?;
                 } else if rule.selector.is_slotted() {
                     self.slotted_rules
                         .get_or_insert_with(|| Box::new(Default::default()))
+                        .for_insertion(&pseudo_elements)
+                        .insert(rule, quirks_mode)?
                 } else {
-                    &mut self.normal_rules
+                    let rules = self.normal_rules.for_insertion(&pseudo_elements);
+                    if matches!(self.universal_tail_mode, UniversalTailMode::UniversalTails | UniversalTailMode::UniversalBuckets) {
+                        if let Some((activation_offset, combinator)) = rule.universal_bucket_activation(matches!(self.universal_tail_mode, UniversalTailMode::UniversalTails)) {
+                            rules.insert_activation(
+                                ActivationRule {
+                                    rule,
+                                    activation_offset,
+                                    combinator,
+                                    is_active: Cell::new(false),
+                                },
+                                quirks_mode
+                            )?;
+                            continue;
+                        } 
+                    } 
+                    rules.insert(rule, quirks_mode);
                 }
-                .for_insertion(&pseudo_elements);
-
-                if !matches_featureless_host_only && rule.is_blessable_universal_tail() {
-                    if let Some(offset) = rule.universal_tail_activation_offset() {
-                        self.universal_tail_rules.insert(
-                            UniversalTailRule::new(rule.clone(), offset),
-                            quirks_mode,
-                        )?;
-                    }
-                }
-                if !matches_featureless_host_only && rule.is_blessable_universal_bucket_rule() {
-                    if let Some((offset, matches_descendants)) =
-                        rule.universal_bucket_activation()
-                    {
-                        self.universal_bucket_selectors.insert(
-                            UniversalBucketSelector::new(
-                                rule.clone(),
-                                offset,
-                                matches_descendants,
-                            ),
-                            quirks_mode,
-                        )?;
-                    }
-                }
-                rules.insert(rule, quirks_mode)?;
             }
         }
         self.rules_source_order += 1;
@@ -4564,8 +4569,6 @@ impl CascadeData {
     /// Clears the cascade data, but not the invalidation data.
     fn clear_cascade_data(&mut self) {
         self.normal_rules.clear();
-        self.universal_tail_rules.clear();
-        self.universal_bucket_selectors.clear();
         if let Some(ref mut slotted_rules) = self.slotted_rules {
             slotted_rules.clear();
         }
@@ -4782,14 +4785,6 @@ impl SelectorMapEntry for Rule {
     fn selector(&self) -> SelectorIter<'_, SelectorImpl> {
         self.selector.iter()
     }
-
-    fn is_universal_tail(&self) -> bool {
-        self.is_blessable_universal_tail()
-    }
-
-    fn is_universal_bucket_rule(&self) -> bool {
-        self.is_blessable_universal_bucket_rule()
-    }
 }
 
 impl Rule {
@@ -4811,46 +4806,40 @@ impl Rule {
         Some(offset)
     }
 
-    pub(crate) fn universal_bucket_activation(&self) -> Option<(usize, bool)> {
+    pub(crate) fn universal_bucket_activation(&self, universal_tail_only: bool) -> Option<(usize, Combinator)> {
         if !is_universal_bucket_selector(&self.selector) {
             return None;
         }
+        if !(self.container_condition_id == ContainerConditionId::none()
+        && self.scope_condition_id == ScopeConditionId::none()
+        && !self.is_starting_style
+        && !self.selector.has_pseudo_element()
+        && !self.selector.is_slotted()
+        && matches!(
+            self.selector.matches_featureless_host(false),
+            MatchesFeaturelessHost::Never
+        )) {
+            return None;
+        }
         let mut iter = self.selector.iter();
-        while iter.next().is_some() {}
-        let matches_descendants = match iter.next_sequence()? {
-            Combinator::Descendant => true,
-            Combinator::Child => false,
+        if universal_tail_only {
+            if !matches!(iter.next(), Some(Component::ExplicitUniversalType)) {
+                return None;
+            }
+            if iter.next().is_some() {
+                return None;
+            }
+        } else {
+            while iter.next().is_some() {}
+        }
+        let combinator = match iter.next_sequence()? {
+            Combinator::Descendant => Combinator::Descendant,
+            Combinator::Child => if universal_tail_only { return None; } else { Combinator::Child },
             _ => return None,
         };
         let offset = self.selector.len() - iter.selector_length();
         iter.next()?;
-        Some((offset, matches_descendants))
-    }
-
-    pub(crate) fn is_blessable_universal_tail(&self) -> bool {
-        self.universal_tail_activation_offset().is_some()
-            && self.container_condition_id == ContainerConditionId::none()
-            && self.scope_condition_id == ScopeConditionId::none()
-            && !self.is_starting_style
-            && !self.selector.has_pseudo_element()
-            && !self.selector.is_slotted()
-            && matches!(
-                self.selector.matches_featureless_host(false),
-                MatchesFeaturelessHost::Never
-            )
-    }
-
-    pub(crate) fn is_blessable_universal_bucket_rule(&self) -> bool {
-        self.universal_bucket_activation().is_some()
-            && self.container_condition_id == ContainerConditionId::none()
-            && self.scope_condition_id == ScopeConditionId::none()
-            && !self.is_starting_style
-            && !self.selector.has_pseudo_element()
-            && !self.selector.is_slotted()
-            && matches!(
-                self.selector.matches_featureless_host(false),
-                MatchesFeaturelessHost::Never
-            )
+        Some((offset, combinator))
     }
 
     /// Returns the specificity of the rule.
@@ -4900,24 +4889,33 @@ impl Rule {
     }
 }
 
-/// A rule indexed by the compound that activates its universal descendant
-/// tail, rather than by its rightmost universal compound.
 #[derive(Clone, Debug, MallocSizeOf)]
-pub struct UniversalTailRule {
-    pub(crate) rule: Rule,
-    pub(crate) activation_offset: usize,
+/// A Rule that gets activated by the selectormap for placement into the bless list.
+pub struct ActivationRule {
+    /// The rule
+    pub rule: Rule,
+    /// The activation offset
+    pub activation_offset: usize,
+    /// The combinator (only descendant, child, next sibling, and later sibling will be allowed)
+    #[ignore_malloc_size_of = "Combinator has no heap allocations"]
+    pub combinator: Combinator,
+    /// Whether the activation rule is currently active in the bless list.
+    pub is_active: Cell<bool>,
 }
 
-impl UniversalTailRule {
-    fn new(rule: Rule, activation_offset: usize) -> Self {
-        Self {
-            rule,
-            activation_offset,
+impl ActivationRule {
+    /// Turns the ActivationRule into an ActivationSelector (convenience struct)
+    pub fn get_selector<'a>(&'a self) -> ActivationSelector<'a, SelectorImpl> {
+        ActivationSelector {
+            selector: &self.rule.selector,
+            activation_offset: self.activation_offset,
+            combinator: self.combinator,
+            is_active: &self.is_active,
         }
     }
 }
 
-impl SelectorMapEntry for UniversalTailRule {
+impl SelectorMapEntry for ActivationRule {
     fn selector(&self) -> SelectorIter<'_, SelectorImpl> {
         self.rule.selector.iter_from(self.activation_offset)
     }

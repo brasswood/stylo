@@ -523,7 +523,7 @@ where
         self.collect_state_dependencies(&map.state_affecting_selectors)
     }
 
-    fn collect_state_dependencies(&mut self, map: &'selectors SelectorMap<StateDependency>) {
+    fn collect_state_dependencies(&mut self, map: &'selectors SelectorMap<StateDependency, ()>) {
         if self.state_changes.is_empty() {
             return;
         }

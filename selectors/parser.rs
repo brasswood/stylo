@@ -24,6 +24,7 @@ use precomputed_hash::PrecomputedHash;
 use servo_arc::{Arc, ArcUnionBorrow, ThinArc, ThinArcUnion, UniqueArc};
 use smallvec::SmallVec;
 use std::borrow::{Borrow, Cow};
+use std::cell::Cell;
 use std::fmt::{self, Debug};
 use std::iter::Rev;
 use std::slice;
@@ -851,6 +852,18 @@ impl MatchesFeaturelessHost {
     pub fn may_match(self) -> bool {
         return !matches!(self, Self::Never);
     }
+}
+
+#[derive(Copy, Clone, Debug)]
+pub struct ActivationSelector<'a, Impl: SelectorImpl + Copy> {
+    /// The selector
+    pub selector: &'a Selector<Impl>,
+    /// The activation_offset
+    pub activation_offset: usize,
+    /// The combinator (only descendant, child, next sibling, and later sibling will be allowed)
+    pub combinator: Combinator,
+    /// the active flag
+    pub is_active: &'a Cell<bool>,
 }
 
 /// A Selector stores a sequence of simple selectors and combinators. The

@@ -299,7 +299,7 @@ pub struct DocumentStateDependency {
 /// Dependency mapping for classes or IDs.
 pub type IdOrClassDependencyMap = MaybeCaseInsensitiveHashMap<Atom, SmallVec<[Dependency; 1]>>;
 /// Dependency mapping for non-tree-strctural pseudo-class states.
-pub type StateDependencyMap = SelectorMap<StateDependency>;
+pub type StateDependencyMap = SelectorMap<StateDependency, ()>;
 /// Dependency mapping for local names.
 pub type LocalNameDependencyMap = PrecomputedHashMap<LocalName, SmallVec<[Dependency; 1]>>;
 /// Dependency mapping for customstates
@@ -379,7 +379,7 @@ impl SelectorMapEntry for TSStateDependency {
 }
 
 /// Dependency mapping for tree-structural pseudo-class states.
-pub type TSStateDependencyMap = SelectorMap<TSStateDependency>;
+pub type TSStateDependencyMap = SelectorMap<TSStateDependency, ()>;
 /// Dependency mapping for * selectors.
 pub type AnyDependencyMap = SmallVec<[Dependency; 1]>;
 

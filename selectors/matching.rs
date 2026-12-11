@@ -9,8 +9,7 @@ use crate::attr::{
 use crate::bloom::{BloomFilter, BLOOM_HASH_MASK};
 use crate::kleene_value::KleeneValue;
 use crate::parser::{
-    AncestorHashes, Combinator, Component, LocalName, MatchesFeaturelessHost, NthSelectorData,
-    RelativeSelectorMatchHint,
+    ActivationSelector, AncestorHashes, Combinator, Component, LocalName, MatchesFeaturelessHost, NthSelectorData, RelativeSelectorMatchHint,
 };
 use crate::parser::{
     NonTSPseudoClass, RelativeSelector, Selector, SelectorImpl, SelectorIter, SelectorList,
@@ -23,6 +22,7 @@ use derive_more::{Add, AddAssign, Div};
 use log::debug;
 use smallvec::SmallVec;
 use std::borrow::Borrow;
+use std::cell::Cell;
 // #[cfg(feature = "detailed_statistics")]
 #[cfg(any(feature = "detailed_statistics", feature = "time_fast_rejecting"))]
 use tsc_timer::Start;
@@ -92,34 +92,32 @@ bitflags! {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PreallocatedSelectorBuffers<'selector, 'hashes, Sel> {
-    pub bloom_filter_input: Vec<(&'selector Sel, Option<&'hashes AncestorHashes>)>, // putting the option in the list, yes. We branched on every Option<AncestorHashes> without staging so it makes sense to branch on it with staging, right?
-    pub matches_complex_selector_input: Vec<&'selector Sel>,
-    pub output: Vec<&'selector Sel>, // TODO: do we want to just leave output as like a SmallVec 16
-    capacity: usize,
+#[derive(Debug)]
+pub struct PreallocatedSelectorBuffers<'selector, 'hashes, Impl: SelectorImpl + Copy> {
+    pub bloom_filter_input: Vec<(&'selector Selector<Impl>, Option<&'hashes AncestorHashes>)>, // putting the option in the list, yes. We branched on every Option<AncestorHashes> without staging so it makes sense to branch on it with staging, right?
+    pub matches_complex_selector_input: Vec<&'selector Selector<Impl>>,
+    pub matches_complex_selector_activation_input: Vec<ActivationSelector<'selector, Impl>>,
+    pub output: Vec<&'selector Selector<Impl>>, // TODO: do we want to just leave output as like a SmallVec 16
+    pub bless_list: Vec<ActivationSelector<'selector, Impl>>,
 }
 
-impl<'selector, Sel> PreallocatedSelectorBuffers<'selector, '_, Sel> {
+impl<'selector, Impl: SelectorImpl + Copy> PreallocatedSelectorBuffers<'selector, '_, Impl> {
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
             bloom_filter_input: Vec::with_capacity(capacity),
             matches_complex_selector_input: Vec::with_capacity(capacity),
+            matches_complex_selector_activation_input: Vec::with_capacity(capacity),
             output: Vec::with_capacity(capacity),
-            capacity
+            bless_list: Vec::with_capacity(capacity),
         }
-    }
-
-    pub fn take(&mut self) -> Vec<&'selector Sel> {
-        self.bloom_filter_input.clear();
-        self.matches_complex_selector_input.clear();
-        std::mem::replace(&mut self.output, Vec::with_capacity(self.capacity))
     }
 
     pub fn clear(&mut self) {
         self.bloom_filter_input.clear();
         self.matches_complex_selector_input.clear();
+        self.matches_complex_selector_activation_input.clear();
         self.output.clear();
+        self.bless_list.clear();
     }
 }
 
@@ -304,12 +302,13 @@ pub fn selector_may_match(hashes: &AncestorHashes, bf: &BloomFilter) -> bool {
 #[inline(always)]
 pub fn check_selector_bloom_filter_staged<'selector, 'hashes, E>(
     // hashes: Option<&AncestorHashes>,
-    selector_buffers: &mut PreallocatedSelectorBuffers<'selector, 'hashes, Selector<E::Impl>>,
+    selector_buffers: &mut PreallocatedSelectorBuffers<'selector, 'hashes, E::Impl>,
     bloom_filter: Option<&BloomFilter>,
     statistics: &mut Statistics,
 )
 where
-    E: Element
+    E: Element,
+    E::Impl: Copy,
 {
     if let Some(bloom_filter) = bloom_filter {
         #[cfg(feature = "time_fast_rejecting")]
@@ -445,7 +444,7 @@ impl From<SelectorMatchingResult> for KleeneValue {
 
 pub fn matches_selector_staged<'selector, 'hashes, E>(
     // selector: &'a Selector<E::Impl>,
-    selector_buffers: &mut PreallocatedSelectorBuffers<'selector, 'hashes, Selector<E::Impl>>,
+    selector_buffers: &mut PreallocatedSelectorBuffers<'selector, 'hashes, E::Impl>,
     offset: usize,
     // hashes: Option<&AncestorHashes>,
     element: &E,
@@ -456,6 +455,7 @@ pub fn matches_selector_staged<'selector, 'hashes, E>(
 )
 where
     E: Element,
+    E::Impl: Copy,
 {
     matches_selector_kleene_staged(
         // selector,
@@ -602,7 +602,7 @@ where
 #[cfg_attr(not(feature = "debug_element"), inline(always))]
 pub fn matches_selector_kleene_staged<'selector, 'hashes, E>(
     // selector: &'a Selector<E::Impl>,
-    selector_buffers: &mut PreallocatedSelectorBuffers<'selector, 'hashes, Selector<E::Impl>>,
+    selector_buffers: &mut PreallocatedSelectorBuffers<'selector, 'hashes, E::Impl>,
     offset: usize,
     // hashes: Option<&AncestorHashes>,
     element: &E,
@@ -613,11 +613,12 @@ pub fn matches_selector_kleene_staged<'selector, 'hashes, E>(
 )
 where
     E: Element,
+    E::Impl: Copy,
 {
     check_selector_bloom_filter_staged::<E>(selector_buffers, context.bloom_filter, statistics);
     #[cfg(feature = "detailed_statistics")]
     let start = Start::now();
-    for &selector in &*selector_buffers.matches_complex_selector_input {
+    for &selector in &selector_buffers.matches_complex_selector_input {
         #[cfg(feature = "detailed_statistics")]
         let start = selector_stats.is_some().then(|| Start::now());
         let does_match = matches_complex_selector(
@@ -657,6 +658,48 @@ where
         }
         if does_match.to_bool(true) {
             selector_buffers.output.push(selector);
+        }
+    }
+
+    // TODO: too tired to figure out how to not duplicate this just so I can mutate something
+    for act_sel in &selector_buffers.matches_complex_selector_activation_input {
+        #[cfg(feature = "detailed_statistics")]
+        let start = selector_stats.is_some().then(|| Start::now());
+        let does_match = matches_complex_selector(
+            act_sel.selector.iter_from(act_sel.activation_offset),
+            element,
+            context,
+            SubjectOrPseudoElement::Yes
+        );
+        #[cfg(feature = "detailed_statistics")]
+        let slow_match_duration = start.map(|start| start.elapsed());
+        #[cfg(feature = "detailed_statistics")]
+        let not_matched_result_counts = context.take_not_matched_result_counts();
+        let is_slow_accept = does_match.to_bool(true);
+        record_slow_match(
+            #[cfg(feature = "detailed_statistics")]
+            act_sel.selector,
+            is_slow_accept,
+            true,
+            statistics,
+            #[cfg(feature = "detailed_statistics")]
+            selector_stats.as_deref_mut().zip(slow_match_duration),
+            #[cfg(feature = "detailed_statistics")]
+            not_matched_result_counts,
+        );
+        // ripped out of matches_selector
+        if cfg!(debug_assertions) && does_match == KleeneValue::Unknown {
+            debug_assert!(
+                context
+                    .matching_for_invalidation_comparison()
+                    .unwrap_or(false),
+                "How did we return unknown?"
+            );
+        }
+        if does_match.to_bool(true) {
+            act_sel.is_active.set(true);
+            selector_buffers.bless_list.push(*act_sel);
+
         }
     }
     #[cfg(feature = "detailed_statistics")]

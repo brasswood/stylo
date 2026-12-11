@@ -13,7 +13,7 @@ use crate::sharing::StyleSharingElement;
 use crate::rule_tree::CascadeLevel;
 use crate::selector_parser::SelectorImpl;
 use crate::stylesheets::scope_rule::ImplicitScopeRoot;
-use crate::stylist::{CascadeData, ContainerConditionId, Rule, ScopeConditionId, Stylist, UniversalTailRule};
+use crate::stylist::{ActivationRule, CascadeData, ContainerConditionId, Rule, ScopeConditionId, Stylist};
 use crate::AllocErr;
 use crate::values::AtomIdent;
 use crate::values::computed::Display;
@@ -22,10 +22,10 @@ use atomic_refcell::AtomicRef;
 use dom::ElementState;
 use precomputed_hash::PrecomputedHash;
 use selectors::{Element, OpaqueElement};
-use selectors::matching::{MatchingContext, PreallocatedSelectorBuffers, Statistics, matches_selector, matches_selector_at_offset_as_subject, matches_selector_staged};
+use selectors::matching::{MatchingContext, PreallocatedSelectorBuffers, Statistics, matches_selector_staged};
 #[cfg(feature = "detailed_statistics")]
 use selectors::matching::SelectorStats;
-use selectors::parser::{AncestorHashes, Combinator, Component, Selector, SelectorIter};
+use selectors::parser::{Combinator, Component, Selector, SelectorIter};
 use smallvec::SmallVec;
 use std::collections::hash_map;
 use std::collections::{HashMap, HashSet};
@@ -167,57 +167,94 @@ pub trait SelectorMapElement: Element<Impl = SelectorImpl> + Copy + std::fmt::De
         display: &Display,
     ) -> euclid::default::Size2D<Option<app_units::Au>>;
 }
+
+#[derive(Clone, Debug, MallocSizeOf)]
+/// A SelectorMap entry containing a collection of normal rules and a collection of activation rules
+pub struct MultiBucket<T: 'static, A: 'static> {
+    /// Normal rules
+    pub normal: SmallVec<[T; 1]>,
+    /// Activation rules
+    pub activation: SmallVec<[A; 1]>,
+}
+
+impl<T, A> MultiBucket<T, A> {
+    /// Creates a new MultiBucket
+    pub fn new() -> Self {
+        Self {
+            normal: SmallVec::new(),
+            activation: SmallVec::new(),
+        }
+    }
+
+    /// Clears the MultiBucket
+    pub fn clear(&mut self) {
+        self.normal.clear();
+        self.activation.clear();
+    }
+
+    /// Computes the number of hits from this MultiBucket (number of rules in the normal collection plus number of rules in the activation collection)
+    pub fn hits(&self) -> usize {
+        self.normal.len() + self.activation.len()
+    }
+}
+
+impl<T, A> Default for MultiBucket<T, A> {
+    fn default() -> Self {
+        Self { normal: Default::default(), activation: Default::default() }
+    }
+}
+
 /// TODO: Tune the initial capacity of the HashMap
 #[derive(Clone, Debug, MallocSizeOf)]
-pub struct SelectorMap<T: 'static> {
+pub struct SelectorMap<T: 'static, A: 'static> {
     /// Rules that have `:root` selectors.
-    pub root: SmallVec<[T; 1]>,
+    pub root: MultiBucket<T, A>,
     /// A hash from an ID to rules which contain that ID selector.
-    pub id_hash: MaybeCaseInsensitiveHashMap<Atom, SmallVec<[T; 1]>>,
+    pub id_hash: MaybeCaseInsensitiveHashMap<Atom, MultiBucket<T, A>>,
     /// Rules with selectors that have common pseudo-classes such as :hover.
-    pub common_pseudo_classes: SmallVec<[T; 1]>,
+    pub common_pseudo_classes: MultiBucket<T, A>,
     /// A hash from a class name to rules which contain that class selector.
-    pub class_hash: MaybeCaseInsensitiveHashMap<Atom, SmallVec<[T; 1]>>,
+    pub class_hash: MaybeCaseInsensitiveHashMap<Atom, MultiBucket<T, A>>,
     /// A hash from local name to rules which contain that local name selector.
-    pub local_name_hash: PrecomputedHashMap<LocalName, SmallVec<[T; 1]>>,
+    pub local_name_hash: PrecomputedHashMap<LocalName, MultiBucket<T, A>>,
     /// A hash from attributes to rules which contain that attribute selector.
-    pub attribute_hash: PrecomputedHashMap<LocalName, SmallVec<[T; 1]>>,
+    pub attribute_hash: PrecomputedHashMap<LocalName, MultiBucket<T, A>>,
     /// A hash from namespace to rules which contain that namespace selector.
-    pub namespace_hash: PrecomputedHashMap<Namespace, SmallVec<[T; 1]>>,
+    pub namespace_hash: PrecomputedHashMap<Namespace, MultiBucket<T, A>>,
     /// Rules for pseudo-states that are rare but have global selectors.
-    pub rare_pseudo_classes: SmallVec<[T; 1]>,
+    pub rare_pseudo_classes: MultiBucket<T, A>,
     /// All other rules.
-    pub other: SmallVec<[T; 1]>,
+    pub other: MultiBucket<T, A>,
     /// Universal-tail rules that callers may handle through a separate index.
-    pub universal_tails: SmallVec<[T; 1]>,
+    pub universal_tails: MultiBucket<T, A>,
     /// Universal-bucket rules that callers may handle through a separate index.
-    pub universal_buckets: SmallVec<[T; 1]>,
+    pub universal_buckets: MultiBucket<T, A>,
     /// The number of entries in this map.
     pub count: usize,
 }
 
-impl<T: 'static> Default for SelectorMap<T> {
+impl<T: 'static, A: 'static> Default for SelectorMap<T, A> {
     #[inline]
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<T> SelectorMap<T> {
+impl<T, A> SelectorMap<T, A> {
     /// Trivially constructs an empty `SelectorMap`.
     pub fn new() -> Self {
         SelectorMap {
-            root: SmallVec::new(),
+            root: MultiBucket::new(),
             id_hash: MaybeCaseInsensitiveHashMap::new(),
-            common_pseudo_classes: SmallVec::new(),
+            common_pseudo_classes: MultiBucket::new(),
             class_hash: MaybeCaseInsensitiveHashMap::new(),
             attribute_hash: HashMap::default(),
             local_name_hash: HashMap::default(),
             namespace_hash: HashMap::default(),
-            rare_pseudo_classes: SmallVec::new(),
-            other: SmallVec::new(),
-            universal_tails: SmallVec::new(),
-            universal_buckets: SmallVec::new(),
+            rare_pseudo_classes: MultiBucket::new(),
+            other: MultiBucket::new(),
+            universal_tails: MultiBucket::new(),
+            universal_buckets: MultiBucket::new(),
             count: 0,
         }
     }
@@ -257,7 +294,7 @@ impl<T> SelectorMap<T> {
     }
 }
 
-impl SelectorMap<Rule> {
+impl SelectorMap<Rule, ActivationRule> {
     /// Appends all rules in this map that match the element.
     pub fn get_all_matching_rules<'selectormap, E>(
         &'selectormap self,
@@ -307,16 +344,14 @@ impl SelectorMap<Rule> {
         rule_hash_target: E,
         // matching_rules_list: &mut ApplicableDeclarationList,
         // mut matching_selectors: Option<&mut SmallVec<[&'selectormap Selector<SelectorImpl> ; 16]>>,
-        preallocated_bucket_buffer: &mut Vec<&'selectormap [Rule]>,
-        selector_buffers: &mut PreallocatedSelectorBuffers<'selectormap, 'selectormap, Selector<SelectorImpl>>,
+        preallocated_bucket_buffer: &mut Vec<&'selectormap MultiBucket<Rule, ActivationRule>>,
+        selector_buffers: &mut PreallocatedSelectorBuffers<'selectormap, 'selectormap, SelectorImpl>,
         #[cfg(feature = "detailed_statistics")]
         mut selector_stats: Option<&mut SelectorStats<'selectormap, SelectorImpl>>,
         matching_context: &mut MatchingContext<E::Impl>,
         cascade_level: CascadeLevel,
         cascade_data: &CascadeData,
         stylist: &Stylist,
-        skip_universal_tails: bool,
-        skip_universal_buckets: bool,
         debug_html_str: Option<&str>,
     ) -> Statistics
     where
@@ -333,7 +368,7 @@ impl SelectorMap<Rule> {
         let start = Start::now();
 
         if rule_hash_target.is_root() {
-            hits += self.root.len();
+            hits += self.root.hits();
             preallocated_bucket_buffer.push(&self.root);
             /*
             stats += SelectorMap::get_matching_rules(
@@ -355,8 +390,8 @@ impl SelectorMap<Rule> {
 
         if let Some(id) = rule_hash_target.id() {
             if let Some(rules) = self.id_hash.get(id, quirks_mode) {
-                hits += rules.len();
-                preallocated_bucket_buffer.push(&rules);
+                hits += rules.hits();
+                preallocated_bucket_buffer.push(rules);
                 /*
                 stats += SelectorMap::get_matching_rules(
                     element,
@@ -378,7 +413,7 @@ impl SelectorMap<Rule> {
 
         // TODO: this is my best guess at how to determine if an element is eligible to be matched against all the selectors that have common pseudo-classes such as :hover.
         if rule_hash_target.state().intersects(ElementState::RARE_PSEUDO_CLASS_STATES.complement()) {
-            hits += self.common_pseudo_classes.len();
+            hits += self.common_pseudo_classes.hits();
             preallocated_bucket_buffer.push(&self.common_pseudo_classes);
             /*
             stats += SelectorMap::get_matching_rules(
@@ -400,8 +435,8 @@ impl SelectorMap<Rule> {
 
         rule_hash_target.each_class(|class| {
             if let Some(rules) = self.class_hash.get(&class, quirks_mode) {
-                hits += rules.len();
-                preallocated_bucket_buffer.push(&rules);
+                hits += rules.hits();
+                preallocated_bucket_buffer.push(rules);
                 /*
                 stats += SelectorMap::get_matching_rules(
                     element,
@@ -423,8 +458,8 @@ impl SelectorMap<Rule> {
 
         rule_hash_target.each_attr_name(|name| {
             if let Some(rules) = self.attribute_hash.get(name) {
-                hits += rules.len();
-                preallocated_bucket_buffer.push(&rules);
+                hits += rules.hits();
+                preallocated_bucket_buffer.push(rules);
                 /*
                 stats += SelectorMap::get_matching_rules(
                     element,
@@ -445,8 +480,8 @@ impl SelectorMap<Rule> {
         });
 
         if let Some(rules) = self.local_name_hash.get(rule_hash_target.local_name()) {
-            hits += rules.len();
-            preallocated_bucket_buffer.push(&rules);
+            hits += rules.hits();
+            preallocated_bucket_buffer.push(rules);
             /*
             stats += SelectorMap::get_matching_rules(
                 element,
@@ -469,7 +504,7 @@ impl SelectorMap<Rule> {
             .state()
             .intersects(ElementState::RARE_PSEUDO_CLASS_STATES)
         {
-            hits += self.rare_pseudo_classes.len();
+            hits += self.rare_pseudo_classes.hits();
             preallocated_bucket_buffer.push(&self.rare_pseudo_classes);
             /*
             stats += SelectorMap::get_matching_rules(
@@ -490,8 +525,8 @@ impl SelectorMap<Rule> {
         }
 
         if let Some(rules) = self.namespace_hash.get(rule_hash_target.namespace()) {
-            hits += rules.len();
-            preallocated_bucket_buffer.push(&rules);
+            hits += rules.hits();
+            preallocated_bucket_buffer.push(rules);
             /*
             stats += SelectorMap::get_matching_rules(
                 element,
@@ -510,7 +545,7 @@ impl SelectorMap<Rule> {
             */
         }
 
-        hits += self.other.len();
+        hits += self.other.hits();
         preallocated_bucket_buffer.push(&self.other);
         /*
         stats += SelectorMap::get_matching_rules(
@@ -528,46 +563,6 @@ impl SelectorMap<Rule> {
             debug_html_str,
         );
         */
-        if !skip_universal_tails {
-            hits += self.universal_tails.len();
-            preallocated_bucket_buffer.push(&self.universal_tails);
-            /*
-            stats += SelectorMap::get_matching_rules(
-                element,
-                &self.universal_tails,
-                matching_rules_list,
-                matching_selectors.as_deref_mut(),
-                #[cfg(feature = "detailed_statistics")]
-                selector_stats.as_deref_mut(),
-                matching_context,
-                cascade_level,
-                cascade_data,
-                stylist,
-                false,
-                debug_html_str,
-            );
-            */
-        }
-        if !skip_universal_buckets {
-            hits += self.universal_buckets.len();
-            preallocated_bucket_buffer.push(&self.universal_buckets);
-            /*
-            stats += SelectorMap::get_matching_rules(
-                element,
-                &self.universal_buckets,
-                matching_rules_list,
-                matching_selectors.as_deref_mut(),
-                #[cfg(feature = "detailed_statistics")]
-                selector_stats.as_deref_mut(),
-                matching_context,
-                cascade_level,
-                cascade_data,
-                stylist,
-                false,
-                debug_html_str,
-            );
-            */
-        }
         #[cfg(feature = "detailed_statistics")]
         let duration = start.elapsed();
         let mut stats = SelectorMap::get_matching_rules(
@@ -580,7 +575,6 @@ impl SelectorMap<Rule> {
             cascade_level,
             cascade_data,
             stylist,
-            skip_universal_tails,
             debug_html_str,
         );
         #[cfg(feature = "detailed_statistics")]
@@ -596,17 +590,16 @@ impl SelectorMap<Rule> {
     pub(crate) fn get_matching_rules<'rule, E>(
         element: E,
         // rules: &'rule [Rule],
-        buckets: &[&'rule [Rule]], // can't put this buffer in the PreallocatedSelectorBuffers, because that would create a circular dependency between style and selectors
+        multi_buckets: &[&'rule MultiBucket<Rule, ActivationRule>], // can't put this buffer in the PreallocatedSelectorBuffers, because that would create a circular dependency between style and selectors
         // matching_rules: &mut ApplicableDeclarationList, // gonna have to remove this from our baseline
         // mut matching_selectors: Option<&mut SmallVec<[&'rule Selector<SelectorImpl>; 16]>>,
-        selector_buffers: &mut PreallocatedSelectorBuffers<'rule, 'rule, Selector<SelectorImpl>>,
+        selector_buffers: &mut PreallocatedSelectorBuffers<'rule, 'rule, SelectorImpl>,
         #[cfg(feature = "detailed_statistics")]
         mut selector_stats: Option<&mut SelectorStats<'rule, SelectorImpl>>,
         matching_context: &mut MatchingContext<E::Impl>,
         cascade_level: CascadeLevel,
         cascade_data: &CascadeData,
         stylist: &Stylist,
-        _skip_universal_tails: bool,
         _debug_html_str: Option<&str>,
     ) -> Statistics
     where
@@ -624,15 +617,27 @@ impl SelectorMap<Rule> {
         let mut acc_stats = Statistics::default();
 
         #[cfg(debug_assertions)]
-        let rule_iter = buckets.iter().map(|bucket| bucket.iter()).flatten();
+        let rule_iter = multi_buckets
+            .iter()
+            .map(|multi_bucket| {
+                multi_bucket.normal.iter().chain(
+                    multi_bucket.activation.iter().map(|act_rule| &act_rule.rule)
+                )
+            })
+            .flatten();
         #[cfg(debug_assertions)]
         assert!(
             rule_iter.clone().all(|rule| rule.scope_condition_id == ScopeConditionId::none()),
             "all rules need to have ScopeConditionId::none() for simple staging"
         );
-        for bucket in buckets {
-            for rule in *bucket {
+        for multi_bucket in multi_buckets {
+            for rule in &multi_bucket.normal {
                 selector_buffers.bloom_filter_input.push((&rule.selector, Some(&rule.hashes)));
+            }
+            for act_rule in &multi_bucket.activation {
+                if !act_rule.is_active.get() {
+                    selector_buffers.matches_complex_selector_activation_input.push(act_rule.get_selector());
+                }
             }
         }
         let scope_proximity = { // if rule.scope_condition_id == ScopeConditionId::none() {
@@ -720,202 +725,8 @@ impl SelectorMap<Rule> {
     }
 }
 
-impl SelectorMap<UniversalTailRule> {
-    /// Finds rules whose stripped selector matches this element, so that their
-    /// original selectors can be accepted for its descendants.
-    pub fn get_matching_universal_tails<'selectormap, E>(
-        &'selectormap self,
-        element: E,
-        matching_selectors: &mut SmallVec<[&'selectormap Selector<SelectorImpl>; 16]>,
-        #[cfg(feature = "detailed_statistics")]
-        mut selector_stats: Option<&mut SelectorStats<'selectormap, SelectorImpl>>,
-        matching_context: &mut MatchingContext<E::Impl>,
-    ) -> Statistics
-    where
-        E: SelectorMapElement + StyleSharingElement,
-    {
-        // This panic guard needed for test universal_tail_bless_lists_match_descendants
-        #[cfg(not(debug_assertions))]
-        panic!("Don't use me for benchmarks, haven't implemented staging here yet.");
-        #[cfg(feature = "detailed_statistics")]
-        let start = Start::now();
-        #[cfg(feature = "detailed_statistics")]
-        let mut matching_time = tsc_timer::Duration::from_cycles(0);
-        let mut hits = 0;
-        let mut stats = Statistics::default();
-        self.lookup(element, matching_context.quirks_mode(), None, |entry| {
-            hits += 1;
-            #[cfg(feature = "detailed_statistics")]
-            let match_start = Start::now();
-            let matched = matches_selector_at_offset_as_subject(
-                &entry.rule.selector,
-                entry.activation_offset,
-                &element,
-                matching_context,
-                &mut stats,
-                #[cfg(feature = "detailed_statistics")]
-                selector_stats.as_deref_mut(),
-            );
-            #[cfg(feature = "detailed_statistics")]
-            {
-                matching_time += match_start.elapsed();
-            }
-            if matched && !matching_selectors.contains(&&entry.rule.selector) {
-                matching_selectors.push(&entry.rule.selector);
-            }
-            true
-        });
-        #[cfg(feature = "detailed_statistics")]
-        {
-            stats.times._time_inside_buckets = matching_time;
-            stats.times.querying_selector_map = start.elapsed() - matching_time;
-        }
-        stats.counts.tail_selector_map_hits = hits;
-        stats
-    }
-}
-
-/// A universal-bucket rule indexed by the compound immediately to its left.
-#[derive(Clone, Debug, MallocSizeOf)]
-pub struct UniversalBucketSelector {
-    /// The original style rule.
-    #[ignore_malloc_size_of = "CssRules have primary refs, we measure there"]
-    pub selector: Selector<SelectorImpl>,
-    /// The activation offset
-    pub activation_offset: usize,
-    /// Whether the first combinator is the descendant combinator
-    pub matches_descendants: bool,
-}
-
-impl UniversalBucketSelector {
-    /// Create a new UniversalBucketSelector from a Rule
-    pub fn new(rule: Rule, activation_offset: usize, matches_descendants: bool) -> Self {
-        Self {
-            selector: rule.selector,
-            activation_offset,
-            matches_descendants,
-        }
-    }
-
-    /// Returns the original selector represented by this entry.
-    pub fn selector(&self) -> &Selector<SelectorImpl> {
-        &self.selector
-    }
-
-    /// Returns whether the entry remains active below the activating element.
-    pub fn matches_descendants(&self) -> bool {
-        self.matches_descendants
-    }
-}
-
-impl SelectorMapEntry for UniversalBucketSelector {
-    fn selector(&self) -> SelectorIter<'_, SelectorImpl> {
-        self.selector.iter_from(self.activation_offset)
-    }
-}
-
-// Analogous to SelectorMap::get_matching_selectors because it's called inside get_matching_universal_tails
-// But not analogous to it because it runs for one rule whereas get_matching_selectors runs for a list of rules.
-fn try_bless_universal_bucket_selector_staged<'a, E>(
-    dup_check_buffer: &mut Vec<&'a UniversalBucketSelector>,
-    selector_buffers: &mut PreallocatedSelectorBuffers<'a, 'a, UniversalBucketSelector>,
-    element: E,
-    element_depth: usize,
-    bless_list: &mut SmallVec<[(&'a UniversalBucketSelector, usize); 16]>,
-    matching_context: &mut MatchingContext<E::Impl>,
-    statistics: &mut Statistics,
-    #[cfg(feature = "detailed_statistics")]
-    mut selector_stats: Option<&mut SelectorStats<'a, SelectorImpl>>,
-)
-where
-    E: SelectorMapElement + StyleSharingElement,
-{
-    let seen = &mut selector_buffers.matches_complex_selector_input;
-    for selector in dup_check_buffer {
-        let is_active = bless_list.iter().any(|(active, last_depth)| {
-            active.matches_descendants
-                && *last_depth >= element_depth
-                && active.selector == selector.selector
-        });
-        let already_seen = seen.iter().any(|candidate| {
-                candidate.selector == selector.selector
-        });
-        if is_active || already_seen {
-            continue;
-        }
-        seen.push(selector);
-    }
-    #[cfg(feature = "detailed_statistics")]
-    let start = Start::now();
-    for selector in seen {
-        let matched = matches_selector_at_offset_as_subject(
-            &selector.selector,
-            selector.activation_offset,
-            &element,
-            matching_context,
-            statistics,
-            #[cfg(feature = "detailed_statistics")]
-            selector_stats.as_deref_mut(),
-        );
-        if matched {
-            let last_depth = if selector.matches_descendants { usize::MAX } else { element_depth + 1 };
-            bless_list.push((selector, last_depth));
-        }
-    }
-    #[cfg(feature = "detailed_statistics")]
-    {
-        statistics.times.slow_matching += start.elapsed();
-    }
-}
-
-impl SelectorMap<UniversalBucketSelector> {
-    /// Finds universal-bucket rules whose activator matches this element.
-    pub fn get_matching_universal_bucket_rules<'selectormap, E>(
-        &'selectormap self,
-        element: E,
-        element_depth: usize,
-        selector_buffers: &mut PreallocatedSelectorBuffers<'selectormap, 'selectormap, UniversalBucketSelector>,
-        dup_check_buffer: &mut Vec<&'selectormap UniversalBucketSelector>,
-        bless_list: &mut SmallVec<[(&'selectormap UniversalBucketSelector, usize); 16]>,
-        #[cfg(feature = "detailed_statistics")]
-        mut selector_stats: Option<&mut SelectorStats<'selectormap, SelectorImpl>>,
-        matching_context: &mut MatchingContext<E::Impl>,
-    ) -> Statistics
-    where
-        E: SelectorMapElement + StyleSharingElement,
-    {
-        let mut hits = 0;
-        let mut stats = Statistics::default();
-        #[cfg(feature = "detailed_statistics")]
-        let start = Start::now();
-        self.lookup(element, matching_context.quirks_mode(), None, |entry| {
-            hits += 1;
-            dup_check_buffer.push(entry);
-            true
-        });
-        #[cfg(feature = "detailed_statistics")]
-        {
-            stats.times.querying_selector_map = start.elapsed();
-        }
-        try_bless_universal_bucket_selector_staged(
-            dup_check_buffer,
-            selector_buffers,
-            element,
-            element_depth,
-            bless_list,
-            matching_context,
-            &mut stats,
-            #[cfg(feature = "detailed_statistics")]
-            selector_stats.as_deref_mut(),
-        );
-        stats.counts.tail_selector_map_hits = hits;
-        stats
-    }
-}
-
-impl<T: SelectorMapEntry> SelectorMap<T> {
-    /// Inserts an entry into the correct bucket(s).
-    pub fn insert(&mut self, entry: T, quirks_mode: QuirksMode) -> Result<(), AllocErr> {
+impl<T, A> SelectorMap<T, A> {
+    fn insert_into<Entry: SelectorMapEntry>(&mut self, entry: Entry, quirks_mode: QuirksMode, collection: fn(&mut MultiBucket<T, A>) -> &mut SmallVec<[Entry; 1]>) -> Result<(), AllocErr> {
         self.count += 1;
 
         // NOTE(emilio): It'd be nice for this to be a separate function, but
@@ -924,7 +735,7 @@ impl<T: SelectorMapEntry> SelectorMap<T> {
         // common path.
         macro_rules! insert_into_bucket {
             ($entry:ident, $bucket:expr) => {{
-                if let Some(vec) = match $bucket {
+                if let Some(multi_bucket) = match $bucket {
                     Bucket::Root => Some(&mut self.root),
                     Bucket::ID(id) => Some(
                         self
@@ -962,7 +773,7 @@ impl<T: SelectorMapEntry> SelectorMap<T> {
                         };
                         if name != lower_name {
                             hash.try_reserve(1)?;
-                            let vec = hash.entry(lower_name.clone()).or_default();
+                            let vec = collection(hash.entry(lower_name.clone()).or_default());
                             vec.try_reserve(1)?;
                             vec.push($entry.clone());
                         }
@@ -983,6 +794,7 @@ impl<T: SelectorMapEntry> SelectorMap<T> {
                     Bucket::Universal => Some(&mut self.other),
                     Bucket::None => None,
                 } {
+                    let vec = collection(multi_bucket);
                     vec.try_reserve(1)?;
                     vec.push($entry);
                 }
@@ -1024,6 +836,14 @@ impl<T: SelectorMapEntry> SelectorMap<T> {
 
         insert_into_bucket!(entry, bucket);
         Ok(())
+    }
+
+}
+
+impl<T: SelectorMapEntry, A> SelectorMap<T, A> {
+    /// Inserts an entry into the correct bucket(s).
+    pub fn insert(&mut self, entry: T, quirks_mode: QuirksMode) -> Result<(), AllocErr> {
+        self.insert_into(entry, quirks_mode, |multi_bucket| &mut multi_bucket.normal)
     }
 
     /// Looks up entries by id, class, local name, namespace, and other (in
@@ -1069,6 +889,8 @@ impl<T: SelectorMapEntry> SelectorMap<T> {
         E: StyleSharingElement,
         F: FnMut(&'a T) -> bool,
     {
+        unimplemented!("Removed for multibucket")
+        /*
         if element.is_root() {
             for entry in self.root.iter() {
                 if !f(&entry) {
@@ -1164,6 +986,7 @@ impl<T: SelectorMapEntry> SelectorMap<T> {
         }
 
         true
+        */
     }
 
     /// Performs a normal lookup, and also looks up entries for the passed-in
@@ -1187,6 +1010,8 @@ impl<T: SelectorMapEntry> SelectorMap<T> {
         E: TElement,
         F: FnMut(&'a T) -> bool,
     {
+        unimplemented!("Removed for multibucket")
+        /*
         // Do the normal lookup.
         if !self.lookup_with_state(
             element,
@@ -1221,6 +1046,14 @@ impl<T: SelectorMapEntry> SelectorMap<T> {
         }
 
         true
+        */
+    }
+}
+
+impl<T, A: SelectorMapEntry> SelectorMap<T, A> {
+    /// Inserts an activation entry into the correct bucket(s).
+    pub fn insert_activation(&mut self, entry: A, quirks_mode: QuirksMode) -> Result<(), AllocErr> {
+        self.insert_into(entry, quirks_mode, |multi_bucket| &mut multi_bucket.activation)
     }
 }
 
