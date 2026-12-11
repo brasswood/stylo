@@ -512,51 +512,6 @@ where
     result.to_bool(true)
 }
 
-/// Matches a selector from an interior offset while treating that compound as
-/// the subject of the selector.
-///
-/// This is useful when an optimization has already established the semantics
-/// of the removed right-hand portion. Ancestor hashes and fail caches cannot be
-/// reused because both are computed relative to the original subject.
-pub fn matches_selector_at_offset_as_subject<'a, E>(
-    selector: &'a Selector<E::Impl>,
-    offset: usize,
-    element: &E,
-    context: &mut MatchingContext<E::Impl>,
-    statistics: &mut Statistics,
-    #[cfg(feature = "detailed_statistics")]
-    selector_stats: Option<&mut SelectorStats<'a, E::Impl>>,
-) -> bool
-where
-    E: Element,
-{
-    #[cfg(feature = "detailed_statistics")]
-    let start = selector_stats.is_some().then(|| Start::now());
-    let does_match = matches_complex_selector(
-        selector.iter_from(offset),
-        element,
-        context,
-        SubjectOrPseudoElement::Yes,
-    );
-    #[cfg(feature = "detailed_statistics")]
-    let duration = start.map(|start| start.elapsed());
-    #[cfg(feature = "detailed_statistics")]
-    let not_matched_result_counts = context.take_not_matched_result_counts();
-    let matched = does_match.to_bool(true);
-    record_slow_match(
-        #[cfg(feature = "detailed_statistics")]
-        selector,
-        matched,
-        true,
-        statistics,
-        #[cfg(feature = "detailed_statistics")]
-        selector_stats.zip(duration),
-        #[cfg(feature = "detailed_statistics")]
-        not_matched_result_counts,
-    );
-    matched
-}
-
 /// Matches only the rightmost compound selector, treating it as the subject.
 pub fn matches_rightmost_compound<'a, E>(
     selector: &'a Selector<E::Impl>,
