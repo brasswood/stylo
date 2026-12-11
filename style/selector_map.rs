@@ -25,7 +25,7 @@ use selectors::{Element, OpaqueElement};
 use selectors::matching::{MatchingContext, PreallocatedSelectorBuffers, Statistics, matches_selector_staged};
 #[cfg(feature = "detailed_statistics")]
 use selectors::matching::SelectorStats;
-use selectors::parser::{Combinator, Component, Selector, SelectorIter};
+use selectors::parser::{ActivationSelector, Combinator, Component, Selector, SelectorIter};
 use smallvec::SmallVec;
 use std::collections::hash_map;
 use std::collections::{HashMap, HashSet};
@@ -346,6 +346,7 @@ impl SelectorMap<Rule, ActivationRule> {
         // mut matching_selectors: Option<&mut SmallVec<[&'selectormap Selector<SelectorImpl> ; 16]>>,
         preallocated_bucket_buffer: &mut Vec<&'selectormap MultiBucket<Rule, ActivationRule>>,
         selector_buffers: &mut PreallocatedSelectorBuffers<'selectormap, 'selectormap, SelectorImpl>,
+        bless_list: &mut SmallVec<[ActivationSelector<'selectormap, SelectorImpl>; 16]>,
         #[cfg(feature = "detailed_statistics")]
         mut selector_stats: Option<&mut SelectorStats<'selectormap, SelectorImpl>>,
         matching_context: &mut MatchingContext<E::Impl>,
@@ -569,6 +570,7 @@ impl SelectorMap<Rule, ActivationRule> {
             element,
             &preallocated_bucket_buffer,
             selector_buffers,
+            bless_list,
             #[cfg(feature = "detailed_statistics")]
             selector_stats.as_deref_mut(),
             matching_context,
@@ -594,6 +596,7 @@ impl SelectorMap<Rule, ActivationRule> {
         // matching_rules: &mut ApplicableDeclarationList, // gonna have to remove this from our baseline
         // mut matching_selectors: Option<&mut SmallVec<[&'rule Selector<SelectorImpl>; 16]>>,
         selector_buffers: &mut PreallocatedSelectorBuffers<'rule, 'rule, SelectorImpl>,
+        bless_list: &mut SmallVec<[ActivationSelector<'rule, SelectorImpl>; 16]>,
         #[cfg(feature = "detailed_statistics")]
         mut selector_stats: Option<&mut SelectorStats<'rule, SelectorImpl>>,
         matching_context: &mut MatchingContext<E::Impl>,
@@ -649,6 +652,7 @@ impl SelectorMap<Rule, ActivationRule> {
                 // Some(&rule.hashes),
                 &element,
                 matching_context,
+                bless_list,
                 &mut acc_stats,
                 #[cfg(feature = "detailed_statistics")]
                 selector_stats.as_deref_mut(),

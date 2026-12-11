@@ -98,7 +98,6 @@ pub struct PreallocatedSelectorBuffers<'selector, 'hashes, Impl: SelectorImpl + 
     pub matches_complex_selector_input: Vec<&'selector Selector<Impl>>,
     pub matches_complex_selector_activation_input: Vec<ActivationSelector<'selector, Impl>>,
     pub output: Vec<&'selector Selector<Impl>>, // TODO: do we want to just leave output as like a SmallVec 16
-    pub bless_list: Vec<ActivationSelector<'selector, Impl>>,
 }
 
 impl<'selector, Impl: SelectorImpl + Copy> PreallocatedSelectorBuffers<'selector, '_, Impl> {
@@ -108,7 +107,6 @@ impl<'selector, Impl: SelectorImpl + Copy> PreallocatedSelectorBuffers<'selector
             matches_complex_selector_input: Vec::with_capacity(capacity),
             matches_complex_selector_activation_input: Vec::with_capacity(capacity),
             output: Vec::with_capacity(capacity),
-            bless_list: Vec::with_capacity(capacity),
         }
     }
 
@@ -117,7 +115,6 @@ impl<'selector, Impl: SelectorImpl + Copy> PreallocatedSelectorBuffers<'selector
         self.matches_complex_selector_input.clear();
         self.matches_complex_selector_activation_input.clear();
         self.output.clear();
-        self.bless_list.clear();
     }
 }
 
@@ -449,6 +446,7 @@ pub fn matches_selector_staged<'selector, 'hashes, E>(
     // hashes: Option<&AncestorHashes>,
     element: &E,
     context: &mut MatchingContext<E::Impl>,
+    bless_list: &mut SmallVec<[ActivationSelector<'selector, E::Impl>; 16]>,
     statistics: &mut Statistics,
     #[cfg(feature = "detailed_statistics")]
     selector_stats: Option<&mut SelectorStats<'selector, E::Impl>>,
@@ -463,6 +461,7 @@ where
         offset,
         element,
         context,
+        bless_list,
         statistics,
         #[cfg(feature = "detailed_statistics")]
         selector_stats,
@@ -607,6 +606,7 @@ pub fn matches_selector_kleene_staged<'selector, 'hashes, E>(
     // hashes: Option<&AncestorHashes>,
     element: &E,
     context: &mut MatchingContext<E::Impl>,
+    bless_list: &mut SmallVec<[ActivationSelector<'selector, E::Impl>; 16]>,
     statistics: &mut Statistics,
     #[cfg(feature = "detailed_statistics")]
     mut selector_stats: Option<&mut SelectorStats<'selector, E::Impl>>,
@@ -698,7 +698,7 @@ where
         }
         if does_match.to_bool(true) {
             act_sel.is_active.set(true);
-            selector_buffers.bless_list.push(*act_sel);
+            bless_list.push(*act_sel);
 
         }
     }
