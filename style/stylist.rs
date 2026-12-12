@@ -3881,7 +3881,10 @@ impl CascadeData {
                 }
                 .for_insertion(&pseudo_elements);
 
-                if !matches_featureless_host_only && rule.is_blessable_universal_tail() {
+                if self.universal_bless_lists
+                    && !matches_featureless_host_only
+                    && rule.is_blessable_universal_tail()
+                {
                     if let Some(offset) = rule.universal_tail_activation_offset() {
                         self.universal_tail_rules.insert(
                             UniversalTailRule::new(rule.clone(), offset),
@@ -3889,7 +3892,10 @@ impl CascadeData {
                         )?;
                     }
                 }
-                if !matches_featureless_host_only && rule.is_blessable_universal_bucket_rule() {
+                if self.universal_bless_lists
+                    && !matches_featureless_host_only
+                    && rule.is_blessable_universal_bucket_rule()
+                {
                     if let Some((offset, matches_descendants)) =
                         rule.universal_bucket_activation()
                     {
