@@ -492,6 +492,7 @@ pub fn matches_selector<'a, E>(
 where
     E: Element,
 {
+    crate::matching_path_check::assert_heavy_matcher_allowed();
     let result = matches_selector_kleene(
         selector,
         offset,
