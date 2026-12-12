@@ -3903,6 +3903,7 @@ impl CascadeData {
                         )?;
                     }
                 }
+                rules.split_universal_rules = self.universal_bless_lists;
                 rules.insert(rule, quirks_mode)?;
             }
         }

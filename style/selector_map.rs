@@ -194,6 +194,9 @@ pub struct SelectorMap<T: 'static> {
     pub universal_buckets: SmallVec<[T; 1]>,
     /// The number of entries in this map.
     pub count: usize,
+    /// Whether insert moves universal-tail and universal-bucket rules out of
+    /// `other` into `universal_tails` and `universal_buckets`.
+    pub split_universal_rules: bool,
 }
 
 impl<T: 'static> Default for SelectorMap<T> {
@@ -219,6 +222,7 @@ impl<T> SelectorMap<T> {
             universal_tails: SmallVec::new(),
             universal_buckets: SmallVec::new(),
             count: 0,
+            split_universal_rules: true,
         }
     }
 
@@ -974,10 +978,10 @@ impl<T: SelectorMapEntry> SelectorMap<T> {
                         Some(self.namespace_hash.entry(url.clone()).or_default())
                     },
                     Bucket::RarePseudoClasses => Some(&mut self.rare_pseudo_classes),
-                    Bucket::Universal if $entry.is_universal_tail() => {
+                    Bucket::Universal if self.split_universal_rules && $entry.is_universal_tail() => {
                         Some(&mut self.universal_tails)
                     },
-                    Bucket::Universal if $entry.is_universal_bucket_rule() => {
+                    Bucket::Universal if self.split_universal_rules && $entry.is_universal_bucket_rule() => {
                         Some(&mut self.universal_buckets)
                     },
                     Bucket::Universal => Some(&mut self.other),
