@@ -795,10 +795,13 @@ impl Stylist {
         device: Device,
         quirks_mode: QuirksMode,
         use_edge_selector_optimization: bool,
+        universal_bless_lists: bool,
     ) -> Self {
         let mut cascade_data = DocumentCascadeData::default();
         cascade_data.user.use_edge_selector_optimization = use_edge_selector_optimization;
         cascade_data.author.use_edge_selector_optimization = use_edge_selector_optimization;
+        cascade_data.user.universal_bless_lists = universal_bless_lists;
+        cascade_data.author.universal_bless_lists = universal_bless_lists;
         Self {
             device,
             quirks_mode,
@@ -3098,6 +3101,10 @@ impl Default for StylistImplicitScopeRoot {
 pub struct CascadeData {
     use_edge_selector_optimization: bool,
 
+    /// Whether a universal-tail or universal-bucket bless list will consume
+    /// this cascade data's universal rules.
+    universal_bless_lists: bool,
+
     /// The data coming from normal style rules that apply to elements at this
     /// cascade level.
     normal_rules: ElementAndPseudoRules,
@@ -3264,6 +3271,7 @@ impl CascadeData {
     pub fn new() -> Self {
         Self {
             use_edge_selector_optimization: false,
+            universal_bless_lists: false,
             normal_rules: ElementAndPseudoRules::default(),
             universal_tail_rules: SelectorMap::new(),
             universal_bucket_selectors: SelectorMap::new(),
