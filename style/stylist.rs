@@ -3899,7 +3899,7 @@ impl CascadeData {
                             continue;
                         } 
                     } 
-                    rules.insert(rule, quirks_mode);
+                    rules.insert(rule, quirks_mode)?;
                 }
             }
         }
